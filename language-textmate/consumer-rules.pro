@@ -5,3 +5,7 @@
 -keep class org.joni.ast.QuantifierNode { *; }
 # Ignore optional component
 -dontwarn io.github.rosemoe.oniguruma.OnigNative
+# Preserve the reachability fence on Android versions before API 28.
+-keepclassmembers,allowobfuscation class org.eclipse.tm4e.core.internal.oniguruma.impl.onig.NativeOnigReachability {
+    private static volatile java.lang.Object legacyFence;
+}

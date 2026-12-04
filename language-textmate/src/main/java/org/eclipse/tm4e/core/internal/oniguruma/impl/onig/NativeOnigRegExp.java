@@ -49,11 +49,12 @@ public class NativeOnigRegExp implements OnigRegExp {
      */
     @Override
     public @Nullable NativeOnigResult search(final OnigString str, final int startPosition) {
-        var result = OnigNative.regexSearch(nativePtr, str.getCacheKey(), str.getUtf8Bytes(), startPosition, str.bytesCount);
-        if (result != null) {
-            return new NativeOnigResult(result);
+        try {
+            var result = OnigNative.regexSearch(nativePtr, str.getCacheKey(), str.getUtf8Bytes(), startPosition, str.bytesCount);
+            return result == null ? null : new NativeOnigResult(result);
+        } finally {
+            NativeOnigReachability.keepAlive(this);
         }
-        return null;
     }
 
     @Override
