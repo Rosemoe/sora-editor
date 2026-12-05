@@ -452,18 +452,9 @@ public class EditorRenderer {
         }
         var providers = editor.getExtraStylesProviders();
         if (!providers.isEmpty()) {
-            var first = editor.getFirstVisibleLine();
-            var last = editor.getLastVisibleLine();
-            var extra = new ArrayList<LineAnchorStyle>();
-            for (int i = first; i <= last; i++) {
-                extra.clear();
-                for (int j = 0; j < providers.size(); j++) {
-                    providers.get(j).getExtraStyles(i, extra);
-                }
-                for (var s : extra) {
-                    if (s instanceof LineSideIcon) {
-                        return true;
-                    }
+            for (int j = 0; j < providers.size(); j++) {
+                if (providers.get(j).providesSideHintIcons()) {
+                    return true;
                 }
             }
         }
