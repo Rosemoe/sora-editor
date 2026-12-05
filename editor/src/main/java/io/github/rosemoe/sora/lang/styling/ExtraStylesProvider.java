@@ -24,10 +24,9 @@
 package io.github.rosemoe.sora.lang.styling;
 
 import androidx.annotation.NonNull;
-
 import java.util.List;
-
 import io.github.rosemoe.sora.lang.styling.line.LineAnchorStyle;
+import io.github.rosemoe.sora.lang.styling.line.LineSideIcon;
 
 /**
  * Provider for extra styles that are not language specific.
@@ -44,5 +43,15 @@ public interface ExtraStylesProvider {
      * @param styles The list to add extra styles to.
      */
     void getExtraStyles(int line, @NonNull List<LineAnchorStyle> styles);
+
+    /**
+     * Whether this provider supplies {@link LineSideIcon}s.
+     * If true, the editor will reserve margin space in the text region offset for side hint icons.
+     *
+     * @return true if this provider provides side hint icons, false otherwise.
+     */
+    default boolean providesSideHintIcons() {
+        return false;
+    }
 
 }
