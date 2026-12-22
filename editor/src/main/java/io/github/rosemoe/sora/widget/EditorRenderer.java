@@ -48,7 +48,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.collection.MutableIntList;
-import androidx.collection.MutableLongLongMap;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -119,7 +118,6 @@ public class EditorRenderer {
     private final LongArrayList postDrawLineNumbers = new LongArrayList();
     private final MutableIntList postDrawCurrentLines = new MutableIntList();
     private final LongArrayList matchedPositions = new LongArrayList();
-    private final MutableLongLongMap highlightPositions = new MutableLongLongMap();
     private final SparseArray<ContentLine> preloadedLines = new SparseArray<>();
     private final SparseArray<Directions> preloadedDirections = new SparseArray<>();
     private final CodeEditor editor;
@@ -368,6 +366,12 @@ public class EditorRenderer {
         return getLine(line).length();
     }
 
+    private List<Span> getSpansOnLineWithStylePatches(Spans.Reader reader, int line, int lineLength) {
+        var patches = editor.getStylePatches();
+        var spans = SpansUtils.getSpansOnLine(reader, line);
+        return (patches == null || patches.isEmpty()) ? spans : patches.applyToSpans(line, lineLength, spans);
+    }
+
     // draw methods
 
     @RequiresApi(29)
@@ -394,7 +398,7 @@ public class EditorRenderer {
         var cache = editor.getRenderContext().getCache().queryMeasureCache(row.lineIndex);
         var widths = cache != null && cache.getUpdateTimestamp() >= displayTimestamp ? cache.getWidths() : null;
         widths = widths != null && widths.getSize() > line.length() ? widths : null;
-        setTextRow(tr, row.lineIndex, line, row.startColumn, row.endColumn, SpansUtils.getSpansOnLine(spanReader, row.lineIndex), row.inlayHints, content.getLineDirections(row.lineIndex), widths);
+        setTextRow(tr, row.lineIndex, line, row.startColumn, row.endColumn, getSpansOnLineWithStylePatches(spanReader, row.lineIndex, line.length()), row.inlayHints, content.getLineDirections(row.lineIndex), widths);
         applySelectedTextRange(tr, row.lineIndex, line);
         return tr;
     }
@@ -423,7 +427,7 @@ public class EditorRenderer {
         var cache = editor.getRenderContext().getCache().queryMeasureCache(line);
         var widths = cache != null && cache.getUpdateTimestamp() >= displayTimestamp ? cache.getWidths() : null;
         widths = widths != null && widths.getSize() > lineBuf.length() ? widths : null;
-        setTextRow(tr, line, lineBuf, 0, columnCount, SpansUtils.getSpansOnLine(spans, line), lineInlays, getLineDirections(line), widths);
+        setTextRow(tr, line, lineBuf, 0, columnCount, getSpansOnLineWithStylePatches(spans, line, columnCount), lineInlays, getLineDirections(line), widths);
         applySelectedTextRange(tr, line, lineBuf);
         if (canvas != null) {
             canvas.save();
@@ -1215,9 +1219,7 @@ public class EditorRenderer {
         RowIterator rowIterator = editor.getLayout().obtainRowIterator(firstVis, preloadedLines);
         Spans spans = editor.getStyles() == null ? null : editor.getStyles().spans;
         var matchedPositions = this.matchedPositions;
-        var highlightPositions = this.highlightPositions;
         matchedPositions.clear();
-        highlightPositions.clear();
         int currentLine = cursor.isSelected() ? -1 : cursor.getLeftLine();
         int currentLineBgColor = editor.getColorScheme().getColor(EditorColorScheme.CURRENT_LINE);
         int currentRow = cursor.isSelected() ? -1 : editor.getLayout().getRowIndexForPosition(cursor.getLeft());
@@ -1313,7 +1315,6 @@ public class EditorRenderer {
             int columnCount = getColumnCount(line);
             if (lastPreparedLine != line) {
                 editor.computeMatchedPositions(line, matchedPositions);
-                editor.computeHighlightPositions(line, highlightPositions);
                 prepareLine(line);
                 lastPreparedLine = line;
             }
@@ -1334,18 +1335,8 @@ public class EditorRenderer {
                 }
             }
 
-            // Draw highlight text background
-            if (highlightPositions.getSize() > 0) {
-                int finalRow = row;
-                var tr = createTextRow(row);
-                highlightPositions.forEach((position, colorPair) -> {
-                    var start = IntPair.getFirst(position);
-                    var end = IntPair.getSecond(position);
-                    drawRowRegionBackground(canvas, finalRow, tr, start, end, rowInf.startColumn,
-                            rowInf.endColumn, IntPair.getFirst(colorPair), IntPair.getSecond(colorPair));
-                    return null;
-                });
-            }
+            // Draw highlight texts and under-text range overlays
+            drawRowHighlights(canvas, row, null, rowInf, paintingOffset, false);
 
             // Draw selected text background
             if (cursor.isSelected() && line >= cursor.getLeftLine() && line <= cursor.getRightLine()) {
@@ -1476,7 +1467,7 @@ public class EditorRenderer {
                     || (rowInf.endColumn - rowInf.startColumn > 128 && !editor.getProps().cacheRenderNodeForLongLines) /* Save memory */) {
                 // Draw without hardware acceleration
                 TextRow tr = new TextRow();
-                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, getLineDirections(line), lineCache);
+                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, getLineDirections(line), lineCache);
                 applySelectedTextRange(tr, line, lineBuf);
 
                 canvas.save();
@@ -1514,7 +1505,7 @@ public class EditorRenderer {
             // Draw non-printable characters
             if (circleRadius != 0f && (leadingWhitespaceEnd != columnCount || (nonPrintableFlags & CodeEditor.FLAG_DRAW_WHITESPACE_FOR_EMPTY_LINE) != 0)) {
                 TextRow tr = new TextRow();
-                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, getLineDirections(line), lineCache);
+                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, getLineDirections(line), lineCache);
                 canvas.save();
                 canvas.translate(paintingOffset, editor.getRowTopOfText(row) - editor.getOffsetY());
                 bufferedDrawPoints.setOffsets(paintingOffset, editor.getRowTopOfText(row) - editor.getOffsetY());
@@ -1573,7 +1564,7 @@ public class EditorRenderer {
 
                 if (paintStart < paintEnd) {
                     TextRow tr = new TextRow();
-                    setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, content.getLineDirections(line), lineCache);
+                    setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, content.getLineDirections(line), lineCache);
                     tmpRect.top = editor.getRowBottom(row) - editor.getOffsetY();
                     tmpRect.bottom = tmpRect.top + editor.getRowHeight() * 0.06f;
                     var finalOffset = paintingOffset;
@@ -1586,6 +1577,9 @@ public class EditorRenderer {
                     });
                 }
             }
+
+            // Draw over-text highlights and range overlays
+            drawRowHighlights(canvas, row, null, rowInf, paintingOffset, true);
 
             final var layout = editor.getLayout();
             // Draw cursors
@@ -1880,6 +1874,61 @@ public class EditorRenderer {
             return editor.getRowBottom(row);
         } else {
             return editor.getRowBottomOfText(row);
+        }
+    }
+
+    protected void drawRowHighlights(@NonNull Canvas canvas, int row, @Nullable TextRow tr,
+                                     @NonNull Row rowInf, float paintingOffset, boolean overText) {
+        var container = editor.getHighlightTexts();
+        if (container == null || container.isEmpty()) {
+            return;
+        }
+        int line = rowInf.lineIndex;
+        var highlights = container.getForLine(line);
+        if (highlights.isEmpty()) {
+            return;
+        }
+        int columnCount = getColumnCount(line);
+        float top = getRowTopForBackground(row) - editor.getOffsetY();
+        float bottom = getRowBottomForBackground(row) - editor.getOffsetY();
+        float textBottom = editor.getRowBottomOfText(row) - editor.getOffsetY();
+        float translateX = overText ? 0f : rowInf.renderTranslateX;
+        float width = editor.getWidth();
+        var scheme = editor.getColorScheme();
+        for (var hl : highlights) {
+            if (hl.getOverText() != overText) {
+                continue;
+            }
+            int start = Math.max(hl.getStartLine() < line ? 0 : hl.getStartColumn(), rowInf.startColumn);
+            int end = Math.min(hl.getEndLine() > line ? columnCount : hl.getEndColumn(), rowInf.endColumn);
+            if (start >= end) {
+                continue;
+            }
+            if (tr == null) {
+                tr = createTextRow(row);
+            }
+            var custom = hl.getRenderer();
+            var indicator = hl.getIndicatorStyle();
+            int color = hl.getColor().resolve(scheme);
+            int border = hl.getBorderColor().resolve(scheme);
+            tr.iterateBackgroundRegions(start, end, false, false, (left, right) -> {
+                tmpRect.set(paintingOffset + left, top, paintingOffset + right, bottom);
+                if (tmpRect.right + translateX < 0f || tmpRect.left + translateX > width) {
+                    return tmpRect.left + translateX <= width;
+                }
+                if (custom != null) {
+                    custom.draw(canvas, tmpRect, textBottom, paintOther, scheme);
+                    paintOther.setStyle(android.graphics.Paint.Style.FILL);
+                    paintOther.setStrokeWidth(0f);
+                    paintOther.setStrokeCap(android.graphics.Paint.Cap.BUTT);
+                } else if (indicator != null && indicator != DiagnosticIndicatorStyle.NONE) {
+                    paintOther.setColor(color);
+                    drawDiagnosticIndicator(canvas, indicator, row, tmpRect.left, tmpRect.right);
+                } else {
+                    drawRowBackgroundRectWithBorder(canvas, tmpRect, color, border);
+                }
+                return true;
+            });
         }
     }
 

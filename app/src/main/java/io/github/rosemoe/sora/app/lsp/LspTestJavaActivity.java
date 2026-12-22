@@ -75,6 +75,7 @@ import io.github.rosemoe.sora.lsp.client.languageserver.serverdefinition.CustomL
 import io.github.rosemoe.sora.lsp.client.languageserver.wrapper.EventHandler;
 import io.github.rosemoe.sora.lsp.editor.LspEditor;
 import io.github.rosemoe.sora.lsp.editor.LspProject;
+import io.github.rosemoe.sora.lsp.editor.semantic.TextMateSemanticTokenStyleProvider;
 import io.github.rosemoe.sora.text.ContentIO;
 import io.github.rosemoe.sora.widget.component.EditorAutoCompletion;
 import kotlin.Unit;
@@ -167,6 +168,7 @@ public class LspTestJavaActivity extends BaseEditorActivity {
 
             var wrapperLanguage = createTextMateLanguage();
             lspEditor.setWrapperLanguage(wrapperLanguage);
+            lspEditor.setSemanticTokenStyleProvider(new TextMateSemanticTokenStyleProvider(ThemeRegistry.getInstance()));
             lspEditor.setEditor(editor);
             lspEditor.setEnableInlayHint(true);
 

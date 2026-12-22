@@ -75,7 +75,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.Px;
 import androidx.annotation.UiThread;
 import androidx.collection.MutableIntSet;
-import androidx.collection.MutableLongLongMap;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -123,6 +122,8 @@ import io.github.rosemoe.sora.lang.styling.Styles;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintProvider;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintsContainer;
 import io.github.rosemoe.sora.lang.styling.inlayHint.IntSetUpdateRange;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchProvider;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchesContainer;
 import io.github.rosemoe.sora.text.CharPosition;
 import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.ContentLine;
@@ -275,6 +276,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
     private final List<InlayHintProvider> inlayHintProviders = new ArrayList<>();
     private final List<DiagnosticProvider> diagnosticProviders = new ArrayList<>();
     private final List<HighlightTextProvider> highlightTextProviders = new ArrayList<>();
+    private final List<StylePatchProvider> stylePatchProviders = new ArrayList<>();
     int startedActionMode;
     protected CharPosition selectionAnchor;
     EditorInputConnection inputConnection;
@@ -369,6 +371,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
     private DiagnosticsContainer diagnostics;
     private InlayHintsContainer inlayHints;
     private HighlightTextContainer highlightTextContainer;
+    private StylePatchesContainer stylePatches;
     private RenderContext renderContext;
     private EditorRenderer renderer;
     private boolean hardwareAccAllowed;
@@ -675,6 +678,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         registerInlayHintProvider(styleDelegate);
         registerDiagnosticProvider(styleDelegate);
         registerHighlightTextProvider(styleDelegate);
+        registerStylePatchProvider(styleDelegate);
     }
 
     /**
@@ -1020,6 +1024,9 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         }
         if (this.highlightTextContainer != null) {
             internalSetHighlightTexts(null);
+        }
+        if (this.stylePatches != null) {
+            internalSetStylePatches(null);
         }
     }
 
@@ -1512,45 +1519,6 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         }
     }
 
-
-    protected void computeHighlightPositions(int line, MutableLongLongMap positions) {
-        positions.clear();
-        if (highlightTextContainer == null) {
-            return;
-        }
-        var highlights = highlightTextContainer.getForLine(line);
-        if (highlights.isEmpty()) {
-            return;
-        }
-        int lineColumnCount = text.getColumnCount(line);
-        boolean highlightBlankLine = false;
-        for (var highlight : highlights) {
-            if (line < highlight.getStartLine() || line > highlight.getEndLine()) {
-                continue;
-            }
-            int startColumn = (line == highlight.getStartLine()) ? highlight.getStartColumn() : 0;
-            int endColumn = (line == highlight.getEndLine()) ? highlight.getEndColumn() : lineColumnCount;
-            if (startColumn < 0) {
-                startColumn = 0;
-            } else if (startColumn > lineColumnCount) {
-                startColumn = lineColumnCount;
-            }
-            if (endColumn < 0) {
-                endColumn = 0;
-            } else if (endColumn > lineColumnCount) {
-                endColumn = lineColumnCount;
-            }
-            if (lineColumnCount == 0) {
-                continue;
-            }
-            if (startColumn < endColumn) {
-                int backgroundColor = highlight.getColor().resolve(colorScheme);
-                int borderColor = highlight.getBorderColor().resolve(colorScheme);
-                positions.put(IntPair.pack(startColumn, endColumn), IntPair.pack(backgroundColor, borderColor));
-            }
-        }
-    }
-
     /**
      * Get the color of EdgeEffect
      *
@@ -1674,16 +1642,25 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
 
 
     /**
-     * Get spans on the given line
+     * Get spans on the given line, including any style patch decorations.
      */
     @NonNull
     public List<Span> getSpansForLine(int line) {
         var spanMap = textStyles == null ? null : textStyles.spans;
+        List<Span> spans;
         if (spanMap != null) {
-            return SpansUtils.getSpansOnLine(spanMap.read(), line);
+            spans = SpansUtils.getSpansOnLine(spanMap.read(), line);
         } else {
-            return SpansUtils.getDefaultLineSpans();
+            spans = SpansUtils.getDefaultLineSpans();
         }
+        var patches = this.stylePatches;
+        if (patches == null || patches.isEmpty()) {
+            return spans;
+        }
+        if (line < 0 || line >= text.getLineCount()) {
+            return spans;
+        }
+        return patches.applyToSpans(line, text.getColumnCount(line), spans);
     }
 
     /**
@@ -4060,6 +4037,8 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             editorLanguage.getFormatter().cancel();
         }
         inlayHints = null;
+        highlightTextContainer = null;
+        stylePatches = null;
 
         dispatchEvent(new ContentChangeEvent(this, ContentChangeEvent.ACTION_SET_NEW_TEXT, new CharPosition(), this.text.getIndexer().getCharPosition(getLineCount() - 1, this.text.getColumnCount(getLineCount() - 1)), this.text, false));
         createLayout();
@@ -4443,7 +4422,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
 
     public void invalidateHighlightTexts() {
         synchronized (highlightTextProviders) {
-            var merged = new HighlightTextContainer();
+            var merged = new HighlightTextContainer(true);
             for (var provider : highlightTextProviders) {
                 provider.provideHighlightTexts(merged);
             }
@@ -4455,17 +4434,11 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         var affectedLines = new MutableIntSet();
         var oldHighlights = this.highlightTextContainer;
         if (oldHighlights != null) {
-            var lines = oldHighlights.getLineNumbers();
-            for (int line : lines) {
-                affectedLines.add(line);
-            }
+            affectedLines.addAll(oldHighlights.getLineNumbers());
         }
         this.highlightTextContainer = highlightTexts;
         if (highlightTexts != null) {
-            var lines = highlightTexts.getLineNumbers();
-            for (int line : lines) {
-                affectedLines.add(line);
-            }
+            affectedLines.addAll(highlightTexts.getLineNumbers());
         }
         var range = new IntSetUpdateRange(affectedLines);
         if (!layoutBusy) {
@@ -4474,6 +4447,55 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             createLayout();
         }
         renderContext.invalidateRenderNodes();
+        invalidate();
+    }
+
+    @Nullable
+    public StylePatchesContainer getStylePatches() {
+        return stylePatches;
+    }
+
+    public void registerStylePatchProvider(@NonNull StylePatchProvider provider) {
+        synchronized (stylePatchProviders) {
+            if (!stylePatchProviders.contains(provider)) {
+                stylePatchProviders.add(provider);
+                invalidateStylePatches();
+            }
+        }
+    }
+
+    public void unregisterStylePatchProvider(@NonNull StylePatchProvider provider) {
+        synchronized (stylePatchProviders) {
+            if (stylePatchProviders.remove(provider)) {
+                invalidateStylePatches();
+            }
+        }
+    }
+
+    public void invalidateStylePatches() {
+        synchronized (stylePatchProviders) {
+            var merged = new StylePatchesContainer(true);
+            for (var provider : stylePatchProviders) {
+                provider.provideStylePatches(merged);
+            }
+            internalSetStylePatches(merged.isEmpty() ? null : merged);
+        }
+    }
+
+    private void internalSetStylePatches(@Nullable StylePatchesContainer stylePatches) {
+        var affectedLines = new MutableIntSet();
+        if (this.stylePatches != null) {
+            affectedLines.addAll(this.stylePatches.getLineNumbers());
+        }
+        this.stylePatches = stylePatches;
+        if (stylePatches != null) {
+            affectedLines.addAll(stylePatches.getLineNumbers());
+        }
+        if (!affectedLines.isEmpty()) {
+            renderContext.updateForRange(new IntSetUpdateRange(affectedLines));
+            renderer.updateTimestamp();
+            invalidate();
+        }
     }
 
 
@@ -4731,6 +4753,9 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         // avoid access to language related after releasing
         textStyles = null;
         diagnostics = null;
+        inlayHints = null;
+        highlightTextContainer = null;
+        stylePatches = null;
         styleDelegate.reset();
 
         final var text = this.text;
@@ -5391,6 +5416,9 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             if (highlightTextContainer != null) {
                 highlightTextContainer.updateOnInsertion(startLine, startColumn, endLine, endColumn);
             }
+            if (stylePatches != null) {
+                stylePatches.updateOnInsertion(startLine, startColumn, endLine, endColumn);
+            }
         } catch (Exception e) {
             Log.w(LOG_TAG, "Update failure", e);
         }
@@ -5440,6 +5468,9 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             }
             if (highlightTextContainer != null) {
                 highlightTextContainer.updateOnDeletion(startLine, startColumn, endLine, endColumn);
+            }
+            if (stylePatches != null) {
+                stylePatches.updateOnDeletion(startLine, startColumn, endLine, endColumn);
             }
         } catch (Exception e) {
             Log.w(LOG_TAG, "Update failure", e);
