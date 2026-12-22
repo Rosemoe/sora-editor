@@ -43,8 +43,10 @@ import io.github.rosemoe.sora.lang.styling.HighlightTextContainer;
 import io.github.rosemoe.sora.lang.styling.Styles;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintProvider;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintsContainer;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchProvider;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchesContainer;
 
-public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, DiagnosticProvider, HighlightTextProvider {
+public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, DiagnosticProvider, HighlightTextProvider, StylePatchProvider {
 
     private final WeakReference<CodeEditor> editorRef;
     private PairedBracket foundPair;
@@ -52,6 +54,7 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
     private DiagnosticsContainer diagnostics;
     private InlayHintsContainer inlayHints;
     private HighlightTextContainer highlightTexts;
+    private StylePatchesContainer stylePatches;
 
     EditorStyleDelegate(@NonNull CodeEditor editor) {
         editorRef = new WeakReference<>(editor);
@@ -90,6 +93,7 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
         diagnostics = null;
         inlayHints = null;
         highlightTexts = null;
+        stylePatches = null;
     }
 
     private void runOnUiThread(Runnable operation) {
@@ -149,6 +153,15 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
     }
 
     @Override
+    public void setStylePatches(@NonNull AnalyzeManager sourceManager, @Nullable StylePatchesContainer stylePatches) {
+        var editor = editorRef.get();
+        if (editor != null && sourceManager == editor.getEditorLanguage().getAnalyzeManager()) {
+            this.stylePatches = stylePatches;
+            runOnUiThread(editor::invalidateStylePatches);
+        }
+    }
+
+    @Override
     public void provideInlayHints(@NonNull InlayHintsContainer container) {
         if (inlayHints != null) {
             container.addAll(inlayHints);
@@ -165,7 +178,14 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
     @Override
     public void provideHighlightTexts(@NonNull HighlightTextContainer container) {
         if (highlightTexts != null) {
-            container.addAll(highlightTexts.asList());
+            container.addAll(highlightTexts);
+        }
+    }
+
+    @Override
+    public void provideStylePatches(@NonNull StylePatchesContainer container) {
+        if (stylePatches != null) {
+            container.addAll(stylePatches);
         }
     }
 
