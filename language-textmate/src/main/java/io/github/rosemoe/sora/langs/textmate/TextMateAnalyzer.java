@@ -53,7 +53,9 @@ import io.github.rosemoe.sora.lang.completion.IdentifierAutoComplete;
 import io.github.rosemoe.sora.lang.styling.CodeBlock;
 import io.github.rosemoe.sora.lang.styling.Span;
 import io.github.rosemoe.sora.lang.styling.SpanFactory;
+import io.github.rosemoe.sora.lang.styling.Spans;
 import io.github.rosemoe.sora.lang.styling.TextStyle;
+import io.github.rosemoe.sora.langs.textmate.brackets.TextMateBracketsProvider;
 import io.github.rosemoe.sora.langs.textmate.folding.FoldingHelper;
 import io.github.rosemoe.sora.langs.textmate.folding.IndentRange;
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
@@ -78,7 +80,9 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
 
     private OnigRegExp cachedRegExp;
     private boolean foldingOffside;
-    private BracketsProvider bracketsProvider;
+    private BracketsProvider fallbackBracketsProvider;
+    private TextMateBracketsProvider textMateBracketsProvider;
+    private volatile boolean bracketPairColorization;
     final IdentifierAutoComplete.SyncIdentifiers syncIdentifiers = new IdentifierAutoComplete.SyncIdentifiers();
 
 
@@ -99,6 +103,10 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
 
         if (languageConfiguration != null) {
             configuration = languageConfiguration;
+            var provider = new TextMateBracketsProvider(languageConfiguration);
+            if (provider.isSupported()) {
+                textMateBracketsProvider = provider;
+            }
             var pairs = languageConfiguration.getBrackets();
             if (pairs != null && !pairs.isEmpty()) {
                 int size = pairs.size();
@@ -117,13 +125,40 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
                     pairArr[i * 2 + 1] = pair.close.charAt(0);
                     i++;
                 }
-                bracketsProvider = new OnlineBracketsMatcher(pairArr, 100000);
+                fallbackBracketsProvider = new OnlineBracketsMatcher(pairArr, 100000);
             }
         } else {
             configuration = null;
         }
 
         createFoldingExp();
+    }
+
+    public boolean isBracketPairColorization() {
+        return bracketPairColorization;
+    }
+
+    public void setBracketPairColorization(boolean enabled) {
+        if (this.bracketPairColorization == enabled) {
+            return;
+        }
+        this.bracketPairColorization = enabled;
+        if (enabled && textMateBracketsProvider != null) {
+            if (getReceiver() != null) {
+                rerun();
+            }
+        } else {
+            if (textMateBracketsProvider != null) {
+                textMateBracketsProvider.clear();
+            }
+            withReceiver(r -> r.updateBracketProvider(this, fallbackBracketsProvider));
+        }
+    }
+
+    private BracketsProvider activeBracketsProvider() {
+        return bracketPairColorization && textMateBracketsProvider != null
+                ? textMateBracketsProvider
+                : fallbackBracketsProvider;
     }
 
     private void createFoldingExp() {
@@ -166,10 +201,28 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
     public List<CodeBlock> computeBlocks(Content text, CodeBlockAnalyzeDelegate delegate) {
         var list = new ArrayList<CodeBlock>();
         analyzeCodeBlocks(text, list, delegate);
-        if (delegate.isNotCancelled()) {
-            withReceiver(r -> r.updateBracketProvider(this, bracketsProvider));
+        if (delegate.isNotCancelled() && (!bracketPairColorization || textMateBracketsProvider == null)) {
+            withReceiver(r -> r.updateBracketProvider(this, activeBracketsProvider()));
         }
         return list;
+    }
+
+    @Override
+    protected void onAnalysisComplete(
+            @NonNull Content text,
+            @NonNull Spans spans,
+            long documentVersion,
+            long editStart,
+            long editOldEnd,
+            long editNewEnd,
+            int updatedStartLine,
+            int updatedEndLine
+    ) {
+        var provider = textMateBracketsProvider;
+        if (bracketPairColorization && provider != null) {
+            provider.update(text, spans, documentVersion, editStart, editOldEnd, editNewEnd, updatedStartLine, updatedEndLine);
+            withReceiver(r -> r.updateBracketProvider(this, provider));
+        }
     }
 
     public void analyzeCodeBlocks(Content model, ArrayList<CodeBlock> blocks, CodeBlockAnalyzeDelegate delegate) {
@@ -197,7 +250,9 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
                     blocks.add(codeBlock);
                 }
             }
-            Collections.sort(blocks, CodeBlock.COMPARATOR_END);
+            if (delegate.isNotCancelled()) {
+                Collections.sort(blocks, CodeBlock.COMPARATOR_END);
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -285,11 +340,17 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
     public void reset(@NonNull ContentReference content, @NonNull Bundle extraArguments) {
         super.reset(content, extraArguments);
         syncIdentifiers.clear();
+        if (textMateBracketsProvider != null) {
+            textMateBracketsProvider.clear();
+        }
     }
 
     @Override
     public void destroy() {
         super.destroy();
+        if (textMateBracketsProvider != null) {
+            textMateBracketsProvider.clear();
+        }
         themeRegistry.removeListener(this);
     }
 

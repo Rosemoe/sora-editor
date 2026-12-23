@@ -1653,14 +1653,19 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         } else {
             spans = SpansUtils.getDefaultLineSpans();
         }
-        var patches = this.stylePatches;
-        if (patches == null || patches.isEmpty()) {
-            return spans;
-        }
         if (line < 0 || line >= text.getLineCount()) {
             return spans;
         }
-        return patches.applyToSpans(line, text.getColumnCount(line), spans);
+        return applyStylePatches(line, text.getColumnCount(line), spans);
+    }
+
+    @NonNull
+    List<Span> applyStylePatches(int line, int lineLength, @NonNull List<Span> spans) {
+        var patches = this.stylePatches;
+        if (patches != null && !patches.isEmpty()) {
+            spans = patches.applyToSpans(line, lineLength, spans);
+        }
+        return styleDelegate.applyBracketPatches(this, line, lineLength, spans);
     }
 
     /**
@@ -2612,11 +2617,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
      */
     public void setHighlightBracketPair(boolean highlightBracketPair) {
         this.highlightBracketPair = highlightBracketPair;
-        if (!highlightBracketPair) {
-            styleDelegate.clearFoundBracketPair();
-        } else {
-            styleDelegate.postUpdateBracketPair();
-        }
+        styleDelegate.postUpdateBracketPair();
         invalidate();
     }
 
@@ -4455,6 +4456,15 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
         return stylePatches;
     }
 
+    public boolean isBracketPairColorizationEnabled() {
+        return styleDelegate.isBracketPairColorizationEnabled();
+    }
+
+    @UiThread
+    public void setBracketPairColorizationEnabled(boolean enabled) {
+        styleDelegate.setBracketPairColorizationEnabled(enabled);
+    }
+
     public void registerStylePatchProvider(@NonNull StylePatchProvider provider) {
         synchronized (stylePatchProviders) {
             if (!stylePatchProviders.contains(provider)) {
@@ -5398,7 +5408,6 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
                             int endColumn, @NonNull CharSequence insertedContent) {
         renderContext.updateForInsertion(startLine, endLine);
         renderer.updateTimestamp();
-        styleDelegate.onTextChange();
         var start = text.getIndexer().getCharPosition(startLine, startColumn);
         var end = text.getIndexer().getCharPosition(endLine, endColumn);
 
@@ -5419,6 +5428,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             if (stylePatches != null) {
                 stylePatches.updateOnInsertion(startLine, startColumn, endLine, endColumn);
             }
+            styleDelegate.updateBracketPatchesOnInsertion(startLine, startColumn, endLine, endColumn);
         } catch (Exception e) {
             Log.w(LOG_TAG, "Update failure", e);
         }
@@ -5449,7 +5459,6 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
                             int endColumn, @NonNull CharSequence deletedContent) {
         renderContext.updateForDeletion(startLine, endLine);
         renderer.updateTimestamp();
-        styleDelegate.onTextChange();
         var start = text.getIndexer().getCharPosition(startLine, startColumn);
         var end = start.fromThis();
         end.column = endColumn;
@@ -5472,6 +5481,7 @@ public class CodeEditor extends View implements ContentListener, Formatter.Forma
             if (stylePatches != null) {
                 stylePatches.updateOnDeletion(startLine, startColumn, endLine, endColumn);
             }
+            styleDelegate.updateBracketPatchesOnDeletion(startLine, startColumn, endLine, endColumn);
         } catch (Exception e) {
             Log.w(LOG_TAG, "Update failure", e);
         }

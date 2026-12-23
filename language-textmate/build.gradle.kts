@@ -63,6 +63,7 @@ dependencies {
     implementation(libs.snakeyaml.engine)
     implementation(libs.jdt.annotation)
 
+    testImplementation(projects.editor)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.espresso)

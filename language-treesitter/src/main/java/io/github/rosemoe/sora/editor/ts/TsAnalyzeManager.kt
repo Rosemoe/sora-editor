@@ -54,6 +54,34 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
 
     open var styles = Styles()
 
+    @Volatile
+    private var lastParsedVersion: Long = -1L
+
+    @Volatile
+    private var bracketTree: SafeTsTree? = null
+
+    private val bracketTreeLock = Any()
+
+    private fun replaceBracketTree(newTree: SafeTsTree?, version: Long): SafeTsTree? =
+        synchronized(bracketTreeLock) {
+            val prev = bracketTree
+            bracketTree = newTree
+            lastParsedVersion = version
+            prev
+        }
+
+    @Volatile
+    var bracketPairColorization: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            val tree = bracketTree ?: (styles.spans as? LineSpansGenerator)?.safeTree ?: return
+            currentReceiver?.updateBracketProvider(
+                this,
+                TsBracketPairs(tree, languageSpec, lastParsedVersion, value)
+            )
+        }
+
     fun updateTheme(theme: TsTheme) {
         this.theme = theme
         val spans = styles.spans
@@ -70,7 +98,8 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
                 start.index,
                 end.index,
                 newTSInputEdit(start, start, end),
-                insertedContent.toString()
+                insertedContent.toString(),
+                reference?.reference?.documentVersion ?: -1L
             )
         )
         (styles.spans as LineSpansGenerator?)?.apply {
@@ -88,7 +117,8 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
                 start.index,
                 end.index,
                 newTSInputEdit(start, end, start),
-                null
+                null,
+                reference?.reference?.documentVersion ?: -1L
             )
         )
         (styles.spans as LineSpansGenerator?)?.apply {
@@ -102,10 +132,13 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
     override fun rerun() {
         destroyPreviousRes()
         styles = Styles()
-        val initText = reference?.reference?.toString() ?: ""
+        lastParsedVersion = -1L
+        val content = reference?.reference
+        val initText = content?.toString() ?: ""
+        val initVersion = content?.documentVersion ?: -1L
         thread = TsLooperThread().also {
             it.name = "TsDaemon-${nextThreadId()}"
-            it.offerMessage(MSG_INIT, initText)
+            it.offerMessage(MSG_INIT, InitPayload(initText, initVersion))
             it.start()
         }
     }
@@ -132,6 +165,7 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
         if (spans is LineSpansGenerator) {
             spans.safeTree.close()
         }
+        replaceBracketTree(null, -1L)?.close()
     }
 
     companion object {
@@ -157,6 +191,7 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
             it.language = languageSpec.language
         }
         var tree: TSTree? = null
+        private var parsedVersion: Long = -1L
 
         fun offerMessage(what: Int, obj: Any?) {
             val msg = Message.obtain()
@@ -170,13 +205,29 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
             messageQueue.offer(msg)
         }
 
+        fun publishBrackets() {
+            if (thread != this || !messageQueue.isEmpty() || abort || isInterrupted) {
+                return
+            }
+            val newBracketTree = SafeTsTree(tree!!.copy())
+            val prevBracketTree = replaceBracketTree(newBracketTree, parsedVersion)
+            currentReceiver?.updateBracketProvider(
+                this@TsAnalyzeManager,
+                TsBracketPairs(newBracketTree, languageSpec, parsedVersion, bracketPairColorization)
+            )
+            prevBracketTree?.close()
+        }
+
         fun updateStyles() {
+            if (thread != this || !messageQueue.isEmpty() || abort || isInterrupted) {
+                return
+            }
             runCatching {
                 TsScopedVariables(tree!!, localText, languageSpec) {
                     messageQueue.isNotEmpty()
                 }
             }.onSuccess { scopedVariables ->
-                if (thread == this && messageQueue.isEmpty()) {
+                if (thread == this && messageQueue.isEmpty() && !abort && !isInterrupted) {
                     val oldTree = (styles.spans as LineSpansGenerator?)?.safeTree
                     val newTree = SafeTsTree(tree!!.copy())
                     val newSpans = LineSpansGenerator(
@@ -188,28 +239,30 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
                         scopedVariables,
                         spanFactory
                     )
-                    updateCodeBlocks()
+                    if (!updateCodeBlocks()) {
+                        newTree.close()
+                        return
+                    }
                     currentReceiver?.setStyles(this@TsAnalyzeManager, styles) {
                         styles.spans = newSpans
                         oldTree?.close()
                     }
-                    currentReceiver?.updateBracketProvider(
-                        this@TsAnalyzeManager,
-                        TsBracketPairs(newTree, languageSpec)
-                    )
                 }
             }
         }
 
-        fun updateCodeBlocks() {
+        fun updateCodeBlocks(): Boolean {
             if (languageSpec.blocksQuery.patternCount == 0 || !languageSpec.blocksQuery.canAccess()) {
-                return
+                return true
             }
             val blocks = mutableListOf<CodeBlock>()
             TSQueryCursor.create().use {
                 it.exec(languageSpec.blocksQuery, tree!!.rootNode)
                 var match = it.nextMatch()
                 while (match != null) {
+                    if (messageQueue.isNotEmpty() || abort || isInterrupted) {
+                        return false
+                    }
                     if (languageSpec.blocksPredicator.doPredicate(
                             languageSpec.predicates,
                             localText,
@@ -244,10 +297,14 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
                     match = it.nextMatch()
                 }
             }
+            if (messageQueue.isNotEmpty() || abort || isInterrupted) {
+                return false
+            }
             // sequence should be preferred here in order to avoid allocating multiple lists and sets
             val distinct = blocks.asSequence().distinct().toMutableList()
             styles.blocks = distinct
             styles.finishBuilding()
+            return true
         }
 
         override fun run() {
@@ -269,9 +326,12 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
             try {
                 when (msg.what) {
                     MSG_INIT -> {
-                        localText.append(msg.obj!! as String)
+                        val payload = msg.obj!! as InitPayload
+                        localText.append(payload.text)
+                        parsedVersion = payload.documentVersion
                         if (!abort && !isInterrupted) {
                             tree = parser.parseString(localText)
+                            publishBrackets()
                             updateStyles()
                         }
                     }
@@ -293,6 +353,8 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
                             }
                             tree = parser.parseString(t, localText)
                             t.close()
+                            parsedVersion = modification.documentVersion
+                            publishBrackets()
                             updateStyles()
                         }
                     }
@@ -316,6 +378,11 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
 
     }
 
+    private data class InitPayload(
+        val text: String,
+        val documentVersion: Long
+    )
+
     data class TextModification(
         val start: Int,
         val end: Int,
@@ -323,6 +390,7 @@ open class TsAnalyzeManager(val languageSpec: TsLanguageSpec, var theme: TsTheme
         /**
          * null for deletion
          */
-        val changedText: String?
+        val changedText: String?,
+        val documentVersion: Long = -1L
     )
 }

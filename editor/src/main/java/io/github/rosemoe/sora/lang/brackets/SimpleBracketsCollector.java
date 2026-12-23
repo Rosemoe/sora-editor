@@ -60,15 +60,12 @@ public class SimpleBracketsCollector implements BracketsProvider {
 
     private PairedBracket getForIndex(int index) {
         int another = mapping.get(index + 1) - 1;
-        if (another > index) {
-            int tmp = index;
-            index = another;
-            another = tmp;
+        if (another < 0) {
+            return null;
         }
-        if (another != -1) {
-            return new PairedBracket(index, another);
-        }
-        return null;
+        return another < index
+                ? new PairedBracket(another, index)
+                : new PairedBracket(index, another);
     }
 
     @Override

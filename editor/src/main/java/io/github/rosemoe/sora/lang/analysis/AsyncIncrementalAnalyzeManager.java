@@ -135,7 +135,9 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
     public void insert(@NonNull CharPosition start, @NonNull CharPosition end, @NonNull CharSequence insertedText) {
         if (thread != null) {
             increaseRunCount();
-            thread.offerMessage(MSG_MOD, new TextModification(IntPair.pack(start.line, start.column), IntPair.pack(end.line, end.column), insertedText));
+            var ref = getContentRef();
+            long ver = ref != null ? ref.getDocumentVersion() : -1L;
+            thread.offerMessage(MSG_MOD, new TextModification(IntPair.pack(start.line, start.column), IntPair.pack(end.line, end.column), insertedText, ver));
         }
     }
 
@@ -143,7 +145,9 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
     public void delete(@NonNull CharPosition start, @NonNull CharPosition end, @NonNull CharSequence deletedText) {
         if (thread != null) {
             increaseRunCount();
-            thread.offerMessage(MSG_MOD, new TextModification(IntPair.pack(start.line, start.column), IntPair.pack(end.line, end.column), null));
+            var ref = getContentRef();
+            long ver = ref != null ? ref.getDocumentVersion() : -1L;
+            thread.offerMessage(MSG_MOD, new TextModification(IntPair.pack(start.line, start.column), IntPair.pack(end.line, end.column), null, ver));
         }
     }
 
@@ -158,9 +162,10 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
         }
         var ref = getContentRef();
         if (ref != null) {
+            final long initVersion = ref.getDocumentVersion();
             final var text = ref.getReference().copyText(false, useShallowCopy);
             text.setUndoEnabled(false);
-            thread = new LooperThread();
+            thread = new LooperThread(initVersion);
             thread.setName("AsyncAnalyzer-" + nextThreadId());
             thread.offerMessage(MSG_INIT, text);
             increaseRunCount();
@@ -227,6 +232,18 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
      * @param text The text. can be safely accessed.
      */
     public abstract List<CodeBlock> computeBlocks(Content text, CodeBlockAnalyzeDelegate delegate);
+
+    protected void onAnalysisComplete(
+            @NonNull Content text,
+            @NonNull Spans spans,
+            long documentVersion,
+            long editStart,
+            long editOldEnd,
+            long editNewEnd,
+            int updatedStartLine,
+            int updatedEndLine
+    ) {
+    }
 
     public Styles getManagedStyles() {
         var thread = Thread.currentThread();
@@ -432,11 +449,13 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
          * null for deletion
          */
         private final CharSequence changedText;
+        private final long documentVersion;
 
-        TextModification(long start, long end, CharSequence text) {
+        TextModification(long start, long end, CharSequence text, long documentVersion) {
             this.start = start;
             this.end = end;
             changedText = text;
+            this.documentVersion = documentVersion;
         }
     }
 
@@ -472,15 +491,27 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
 
     private final class LooperThread extends Thread {
 
+        private static final int INITIAL_EDIT_BUDGET = 32;
+        private static final int RESUME_CHUNK_LINES = 64;
+
         private final BlockingQueue<Message> messageQueue = new LinkedBlockingQueue<>();
         volatile boolean abort;
         Content shadowed;
         long myRunCount;
+        long documentVersion;
+        int pendingLine = -1;
+        int pendingFrontier = -1;
+        int pendingBracketStart = -1;
+        int pendingBracketEnd = -1;
 
         List<LineTokenizeResult<S, T>> states = new ArrayList<>();
         Styles styles;
         LockedSpans spans;
         CodeBlockAnalyzeDelegate delegate = new CodeBlockAnalyzeDelegate(this);
+
+        LooperThread(long initVersion) {
+            this.documentVersion = initVersion;
+        }
 
         public void offerMessage(int what, @Nullable Object obj) {
             var msg = Message.obtain();
@@ -495,7 +526,194 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
             messageQueue.offer(msg);
         }
 
+        private void clearPending() {
+            pendingLine = -1;
+            pendingFrontier = -1;
+        }
+
+        private void clearPendingBrackets() {
+            pendingBracketStart = -1;
+            pendingBracketEnd = -1;
+        }
+
+        private void recordPendingBracketRange(int start, int end) {
+            if (start > end) return;
+            if (pendingBracketStart < 0) {
+                pendingBracketStart = start;
+                pendingBracketEnd = end;
+            } else {
+                pendingBracketStart = Math.min(pendingBracketStart, start);
+                pendingBracketEnd = Math.max(pendingBracketEnd, end);
+            }
+        }
+
+        private void flushPendingBrackets() {
+            if (pendingBracketStart < 0 || abort || isInterrupted()) {
+                clearPendingBrackets();
+                return;
+            }
+            int maxLine = shadowed.getLineCount() - 1;
+            if (maxLine < 0) {
+                clearPendingBrackets();
+                return;
+            }
+            int start = Math.max(0, Math.min(pendingBracketStart, maxLine));
+            int end = Math.max(start, Math.min(pendingBracketEnd, maxLine));
+            clearPendingBrackets();
+            long pos = IntPair.pack(start, 0);
+            onAnalysisComplete(shadowed, spans, documentVersion, pos, pos, pos, start, end);
+        }
+
+        private static int adjustDeletePos(int pos, int startLine, int endLine, int delta) {
+            if (pos > endLine) return pos - delta;
+            if (pos > startLine) return startLine + 1;
+            return pos;
+        }
+
+        private void adjustPendingOnDelete(int startLine, int endLine) {
+            int lineCount = shadowed.getLineCount();
+            int delta = endLine - startLine;
+            if (pendingLine >= 0) {
+                int nextStart = adjustDeletePos(pendingLine, startLine, endLine, delta);
+                int nextFrontier = adjustDeletePos(pendingFrontier, startLine, endLine, delta);
+                if (nextStart >= lineCount) {
+                    clearPending();
+                } else {
+                    pendingLine = nextStart;
+                    pendingFrontier = Math.min(Math.max(nextStart, nextFrontier), lineCount - 1);
+                }
+            }
+            if (pendingBracketStart >= 0) {
+                if (lineCount == 0) {
+                    clearPendingBrackets();
+                } else {
+                    int bStart = pendingBracketStart > endLine ? pendingBracketStart - delta : Math.min(pendingBracketStart, startLine);
+                    int bEnd = pendingBracketEnd > endLine ? pendingBracketEnd - delta : Math.min(pendingBracketEnd, startLine);
+                    pendingBracketStart = Math.max(0, Math.min(bStart, lineCount - 1));
+                    pendingBracketEnd = Math.max(pendingBracketStart, Math.min(bEnd, lineCount - 1));
+                }
+            }
+        }
+
+        private void adjustPendingOnInsert(int startLine, int endLine) {
+            int lineCount = shadowed.getLineCount();
+            int delta = endLine - startLine;
+            if (pendingLine >= 0) {
+                int nextStart = pendingLine > startLine ? pendingLine + delta : (pendingLine == startLine ? endLine + 1 : pendingLine);
+                int nextFrontier = pendingFrontier > startLine ? pendingFrontier + delta : (pendingFrontier == startLine ? endLine + 1 : pendingFrontier);
+                if (nextStart >= lineCount) {
+                    clearPending();
+                } else {
+                    pendingLine = nextStart;
+                    pendingFrontier = Math.min(Math.max(nextStart, nextFrontier), lineCount - 1);
+                }
+            }
+            if (pendingBracketStart >= 0 && delta > 0) {
+                if (pendingBracketStart > startLine) pendingBracketStart += delta;
+                if (pendingBracketEnd > startLine) pendingBracketEnd += delta;
+            }
+        }
+
+        private int propagateFrom(int loopStart, S state, Spans.Modifier mdf, int budget) {
+            int line = loopStart;
+            int lastTokenized = loopStart - 1;
+            int remaining = budget;
+            boolean converged = false;
+            int lineCount = shadowed.getLineCount();
+            while (line < lineCount) {
+                if (abort || isInterrupted()) {
+                    return lastTokenized;
+                }
+                if (line > loopStart && (remaining <= 0 || !messageQueue.isEmpty())) {
+                    break;
+                }
+                var res = tokenizeLine(shadowed.getLine(line), state, line);
+                mdf.setSpansOnLine(line, res.spans != null ? res.spans : generateSpansForLine(res));
+                var old = states.set(line, res.clearSpans());
+                if (old != null) {
+                    onAbandonState(old.state);
+                }
+                onAddState(res.state);
+                lastTokenized = line;
+                state = res.state;
+                remaining--;
+                if (stateEquals(old == null ? null : old.state, res.state)
+                        && (pendingLine < 0 || line < pendingLine || line >= pendingFrontier)) {
+                    converged = true;
+                    break;
+                }
+                line++;
+            }
+            if (converged) {
+                if (pendingLine >= 0 && loopStart <= pendingLine && line >= pendingFrontier) {
+                    clearPending();
+                }
+            } else if (line >= lineCount) {
+                if (pendingLine >= 0 && loopStart <= pendingLine) {
+                    clearPending();
+                }
+            } else {
+                if (pendingLine < 0) {
+                    pendingLine = line;
+                    pendingFrontier = line;
+                } else if (loopStart <= pendingLine) {
+                    pendingLine = line;
+                    pendingFrontier = Math.max(pendingFrontier, line);
+                } else {
+                    pendingFrontier = Math.max(pendingFrontier, line);
+                }
+            }
+            return lastTokenized;
+        }
+
+        private void updateCodeBlocksIfReady() {
+            if (pendingLine >= 0 || abort || isInterrupted() || !messageQueue.isEmpty()) {
+                return;
+            }
+            var blocks = computeBlocks(shadowed, delegate);
+            if (delegate.isNotCancelled()) {
+                styles.blocks = blocks;
+                styles.finishBuilding();
+                styles.setSuppressSwitch(delegate.suppressSwitch);
+            }
+        }
+
+        private void resumePending() {
+            try {
+                if (pendingLine < 0 || abort || isInterrupted() || !messageQueue.isEmpty()) {
+                    return;
+                }
+                int lineCount = shadowed.getLineCount();
+                if (pendingLine >= lineCount) {
+                    clearPending();
+                    flushPendingBrackets();
+                    return;
+                }
+                myRunCount = runCount.get();
+                delegate.reset();
+                int chunkStart = pendingLine;
+                S state = chunkStart == 0 ? getInitialState() : states.get(chunkStart - 1).state;
+                int chunkEnd = propagateFrom(chunkStart, state, spans.modify(), RESUME_CHUNK_LINES);
+                if (chunkEnd >= chunkStart) {
+                    recordPendingBracketRange(chunkStart, chunkEnd);
+                }
+                if (pendingLine < 0 && !abort && !isInterrupted()) {
+                    flushPendingBrackets();
+                    updateCodeBlocksIfReady();
+                }
+                if (!abort && !isInterrupted() && chunkEnd >= chunkStart) {
+                    sendUpdate(styles, chunkStart, chunkEnd);
+                }
+            } catch (Exception e) {
+                Log.w("AsyncAnalysis", "Thread " + Thread.currentThread().getName() + " failed", e);
+                clearPending();
+                clearPendingBrackets();
+            }
+        }
+
         private void initialize() {
+            clearPending();
+            clearPendingBrackets();
             styles = new Styles(spans = new LockedSpans());
             S state = getInitialState();
             var mdf = spans.modify();
@@ -517,8 +735,10 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
             styles.setSuppressSwitch(delegate.suppressSwitch);
             styles.finishBuilding();
 
-            if (!abort)
+            if (!abort && !isInterrupted()) {
+                onAnalysisComplete(shadowed, spans, documentVersion, -1L, -1L, -1L, 0, Math.max(0, shadowed.getLineCount() - 1));
                 sendNewStyles(styles);
+            }
         }
 
         public boolean handleMessage(@NonNull Message msg) {
@@ -534,15 +754,20 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
                         break;
                     case MSG_MOD:
                         int updateStart = 0, updateEnd = 0;
+                        TextModification mod = null;
                         if (!abort && !isInterrupted()) {
-                            var mod = (TextModification) msg.obj;
+                            mod = (TextModification) msg.obj;
+                            documentVersion = mod.documentVersion;
                             int startLine = IntPair.getFirst(mod.start);
                             int endLine = IntPair.getFirst(mod.end);
 
                             updateStart = startLine;
+                            long oldEnd = mod.changedText == null ? mod.end : mod.start;
+                            long newEnd = mod.changedText == null ? mod.start : mod.end;
                             if (mod.changedText == null) {
                                 shadowed.delete(IntPair.getFirst(mod.start), IntPair.getSecond(mod.start),
                                         IntPair.getFirst(mod.end), IntPair.getSecond(mod.end));
+                                adjustPendingOnDelete(startLine, endLine);
                                 S state = startLine == 0 ? getInitialState() : states.get(startLine - 1).state;
                                 // Remove states
                                 if (endLine >= startLine + 1) {
@@ -556,70 +781,42 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
                                 for (int i = startLine + 1; i <= endLine; i++) {
                                     mdf.deleteLineAt(startLine + 1);
                                 }
-                                int line = startLine;
-                                while (line < shadowed.getLineCount()) {
-                                    var res = tokenizeLine(shadowed.getLine(line), state, line);
-                                    mdf.setSpansOnLine(line, res.spans != null ? res.spans : generateSpansForLine(res));
-                                    var old = states.set(line, res.clearSpans());
-                                    if (old != null) {
-                                        onAbandonState(old.state);
-                                    }
-                                    onAddState(res.state);
-                                    if (stateEquals(old == null ? null : old.state, res.state)) {
-                                        break;
-                                    }
-                                    state = res.state;
-                                    line++;
-                                }
-                                updateEnd = line;
+                                updateEnd = Math.max(startLine, propagateFrom(startLine, state, mdf, INITIAL_EDIT_BUDGET));
                             } else {
                                 shadowed.insert(IntPair.getFirst(mod.start), IntPair.getSecond(mod.start), mod.changedText);
+                                adjustPendingOnInsert(startLine, endLine);
                                 S state = startLine == 0 ? getInitialState() : states.get(startLine - 1).state;
                                 int line = startLine;
-                                var spans = styles.spans.modify();
+                                var mdf = styles.spans.modify();
                                 // Add Lines
                                 while (line <= endLine) {
                                     var res = tokenizeLine(shadowed.getLine(line), state, line);
                                     if (line == startLine) {
-                                        spans.setSpansOnLine(line, res.spans != null ? res.spans : generateSpansForLine(res));
+                                        mdf.setSpansOnLine(line, res.spans != null ? res.spans : generateSpansForLine(res));
                                         var old = states.set(line, res.clearSpans());
                                         if (old != null) {
                                             onAbandonState(old.state);
                                         }
                                     } else {
-                                        spans.addLineAt(line, res.spans != null ? res.spans : generateSpansForLine(res));
+                                        mdf.addLineAt(line, res.spans != null ? res.spans : generateSpansForLine(res));
                                         states.add(line, res.clearSpans());
                                     }
                                     onAddState(res.state);
                                     state = res.state;
                                     line++;
                                 }
-                                // line = end.line + 1, check whether the state equals
-                                boolean flag = true;
-                                while (line < shadowed.getLineCount() && flag) {
-                                    var res = tokenizeLine(shadowed.getLine(line), state, line);
-                                    if (stateEquals(res.state, states.get(line).state)) {
-                                        flag = false;
-                                    }
-                                    spans.setSpansOnLine(line, res.spans != null ? res.spans : generateSpansForLine(res));
-                                    var old = states.set(line, res.clearSpans());
-                                    if (old != null) {
-                                        onAbandonState(old.state);
-                                    }
-                                    onAddState(res.state);
-                                    state = res.state;
-                                    line++;
+                                updateEnd = Math.max(endLine, propagateFrom(line, state, mdf, INITIAL_EDIT_BUDGET));
+                            }
+                            if (!abort && !isInterrupted()) {
+                                int finalEnd = Math.min(updateEnd, Math.max(0, shadowed.getLineCount() - 1));
+                                onAnalysisComplete(shadowed, spans, documentVersion, mod.start, oldEnd, newEnd,
+                                        updateStart, finalEnd);
+                                if (pendingLine < 0 && pendingBracketStart >= 0) {
+                                    flushPendingBrackets();
                                 }
-                                updateEnd = line;
                             }
                         }
-                        // Do not update incomplete code blocks
-                        var blocks = computeBlocks(shadowed, delegate);
-                        if (delegate.isNotCancelled()) {
-                            styles.blocks = blocks;
-                            styles.finishBuilding();
-                            styles.setSuppressSwitch(delegate.suppressSwitch);
-                        }
+                        updateCodeBlocksIfReady();
                         if (!abort) {
                             sendUpdate(styles, updateStart, updateEnd);
                         }
@@ -636,11 +833,15 @@ public abstract class AsyncIncrementalAnalyzeManager<S, T> extends BaseAnalyzeMa
         public void run() {
             try {
                 while (!abort && !isInterrupted()) {
-                    var msg = messageQueue.take();
-                    if (!handleMessage(msg)) {
-                        break;
+                    var msg = pendingLine >= 0 ? messageQueue.poll() : messageQueue.take();
+                    if (msg != null) {
+                        if (!handleMessage(msg)) {
+                            break;
+                        }
+                        msg.recycle();
+                    } else if (pendingLine >= 0) {
+                        resumePending();
                     }
-                    msg.recycle();
                 }
             } catch (InterruptedException e) {
                 // ignored

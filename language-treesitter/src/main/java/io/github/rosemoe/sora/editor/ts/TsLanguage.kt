@@ -61,8 +61,17 @@ open class TsLanguage(
 
     protected var tsTheme = TsThemeBuilder(languageSpec.tsQuery).apply { themeDescription() }.theme
 
+    open var bracketPairColorization: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            analyzer.bracketPairColorization = value
+        }
+
     open val analyzer by lazy {
-        TsAnalyzeManager(languageSpec, tsTheme)
+        TsAnalyzeManager(languageSpec, tsTheme).also {
+            it.bracketPairColorization = bracketPairColorization
+        }
     }
 
     /**
@@ -83,7 +92,9 @@ open class TsLanguage(
         analyzer.updateTheme(theme)
     }
 
-    override fun getAnalyzeManager() = analyzer
+    override fun getAnalyzeManager() = analyzer.also {
+        it.bracketPairColorization = bracketPairColorization
+    }
 
     override fun getInterruptionLevel() = Language.INTERRUPTION_LEVEL_STRONG
 
