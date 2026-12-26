@@ -58,10 +58,7 @@ dependencies {
 
     api(libs.kotlin.textmate)
     api(libs.gson)
-    implementation(libs.jcodings)
-    implementation(libs.joni)
 
-    implementation(libs.snakeyaml.engine)
     implementation(libs.jdt.annotation)
 
     testImplementation(libs.junit)
