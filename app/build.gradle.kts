@@ -70,6 +70,23 @@ android {
         additionalParameters.add("--warn-manifest-validation")
     }
 
+    sourceSets {
+        getByName("test") {
+            kotlin.srcDir("src/sharedTest/java")
+        }
+        getByName("androidTest") {
+            kotlin.srcDir("src/sharedTest/java")
+            assets.srcDir("src/test/resources")
+        }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED")
+        }
+    }
+
     buildFeatures {
         viewBinding = true
     }
@@ -123,6 +140,7 @@ dependencies {
     debugImplementation(libs.leakcanary)
     testImplementation(libs.junit)
     testImplementation(libs.tests.google.truth)
+    testImplementation(libs.tests.robolectric)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.espresso)
 }
