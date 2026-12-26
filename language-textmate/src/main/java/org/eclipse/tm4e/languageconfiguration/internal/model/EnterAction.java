@@ -12,7 +12,7 @@
 package org.eclipse.tm4e.languageconfiguration.internal.model;
 
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.tm4e.core.internal.utils.StringUtils;
+import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
 
 /**
  * Describes what to do when pressing Enter.

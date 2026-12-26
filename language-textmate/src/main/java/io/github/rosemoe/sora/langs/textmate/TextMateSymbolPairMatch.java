@@ -23,7 +23,7 @@
  */
 package io.github.rosemoe.sora.langs.textmate;
 
-import org.eclipse.tm4e.core.internal.grammar.tokenattrs.StandardTokenType;
+import dev.textmate.grammar.StandardTokenType;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -135,16 +135,16 @@ public class TextMateSymbolPairMatch extends SymbolPairMatch {
             for (int i = 0; i < notInTokenTypeArray.length; i++) {
                 var notInValue = notInList.get(i).toLowerCase();
 
-                var notInTokenType = StandardTokenType.String;
+                var notInTokenType = StandardTokenType.STRING.ordinal();
 
                 switch (notInValue) {
                     case "string":
                         break;
                     case "comment":
-                        notInTokenType = StandardTokenType.Comment;
+                        notInTokenType = StandardTokenType.COMMENT.ordinal();
                         break;
                     case "regex":
-                        notInTokenType = StandardTokenType.RegEx;
+                        notInTokenType = StandardTokenType.REGEX.ordinal();
                         break;
                 }
 

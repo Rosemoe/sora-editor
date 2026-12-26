@@ -23,6 +23,9 @@
  */
 package io.github.rosemoe.sora.langs.textmate.utils;
 
+import org.eclipse.jdt.annotation.Nullable;
+
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 public class StringUtils {
@@ -53,6 +56,17 @@ public class StringUtils {
         return offset;
     }
 
+
+    public static String toString(@Nullable final Object object, final Consumer<StringBuilder> fieldsBuilder) {
+        if (object == null) {
+            return "null";
+        }
+        final var sb = new StringBuilder(object.getClass().getSimpleName());
+        sb.append('{');
+        fieldsBuilder.accept(sb);
+        sb.append('}');
+        return sb.toString();
+    }
 
     private static final Pattern MATCH_PATTERN = Pattern.compile(".*/|\\..*");
 

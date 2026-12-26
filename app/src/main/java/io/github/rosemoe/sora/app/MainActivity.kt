@@ -112,8 +112,8 @@ import io.github.rosemoe.sora.widget.subscribeAlways
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.eclipse.tm4e.core.registry.IGrammarSource
-import org.eclipse.tm4e.core.registry.IThemeSource
+import io.github.rosemoe.sora.langs.textmate.registry.IGrammarSource
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource
 import java.util.regex.PatternSyntaxException
 
 /**
@@ -388,7 +388,9 @@ class MainActivity : AppCompatActivity() {
             themeRegistry.loadTheme(
                 ThemeModel(
                     IThemeSource.fromInputStream(
-                        FileProviderRegistry.getInstance().tryGetInputStream(path), path, null
+                        checkNotNull(FileProviderRegistry.getInstance().tryGetInputStream(path)) {
+                            "Theme asset not found: $path"
+                        }, path, null
                     ), name
                 ).apply {
                     if (name != "quietlight") {
@@ -1137,8 +1139,8 @@ class MainActivity : AppCompatActivity() {
                 editorLanguage.updateLanguage(
                     DefaultGrammarDefinition.withGrammarSource(
                         IGrammarSource.fromInputStream(
-                            contentResolver.openInputStream(result),
-                            result.path, null
+                            checkNotNull(contentResolver.openInputStream(result)),
+                            checkNotNull(result.path), null
                         ),
                     )
                 )
@@ -1147,8 +1149,8 @@ class MainActivity : AppCompatActivity() {
                 TextMateLanguage.create(
                     DefaultGrammarDefinition.withGrammarSource(
                         IGrammarSource.fromInputStream(
-                            contentResolver.openInputStream(result),
-                            result.path, null
+                            checkNotNull(contentResolver.openInputStream(result)),
+                            checkNotNull(result.path), null
                         ),
                     ), true
                 )
@@ -1167,7 +1169,8 @@ class MainActivity : AppCompatActivity() {
 
             ThemeRegistry.getInstance().loadTheme(
                 IThemeSource.fromInputStream(
-                    contentResolver.openInputStream(result), result.path,
+                    checkNotNull(contentResolver.openInputStream(result)),
+                    checkNotNull(result.path),
                     null
                 )
             )

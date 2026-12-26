@@ -27,7 +27,7 @@ package io.github.rosemoe.sora.langs.textmate.registry.dsl
 import io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry
 import io.github.rosemoe.sora.langs.textmate.registry.model.DefaultGrammarDefinition
 import io.github.rosemoe.sora.langs.textmate.registry.model.GrammarDefinition
-import org.eclipse.tm4e.core.registry.IGrammarSource
+import io.github.rosemoe.sora.langs.textmate.registry.IGrammarSource
 import java.nio.charset.Charset
 
 fun languages(block: LanguageDefinitionListBuilder.() -> Unit): LanguageDefinitionListBuilder {
@@ -44,8 +44,11 @@ class LanguageDefinitionListBuilder {
 
     fun build(): List<GrammarDefinition> =
         allBuilder.map {
+            val grammarInput = checkNotNull(FileProviderRegistry.getInstance().tryGetInputStream(it.grammar)) {
+                "Grammar file not found: ${it.grammar}"
+            }
             val grammarSource = IGrammarSource.fromInputStream(
-                FileProviderRegistry.getInstance().tryGetInputStream(it.grammar),
+                grammarInput,
                 it.grammar, Charset.defaultCharset()
             )
 

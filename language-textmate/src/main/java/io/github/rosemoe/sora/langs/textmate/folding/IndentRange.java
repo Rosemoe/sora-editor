@@ -27,11 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.rosemoe.sora.lang.analysis.AsyncIncrementalAnalyzeManager;
+import dev.textmate.regex.MatchResult;
 import io.github.rosemoe.sora.text.Content;
-
-import org.eclipse.tm4e.core.internal.oniguruma.OnigResult;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigRegExp;
-
 
 public class IndentRange {
     public static final int MAX_LINE_NUMBER = 0xFFFFFF;
@@ -95,7 +92,7 @@ public class IndentRange {
         return indent;
     }
 
-    public static FoldingRegions computeRanges(Content model, int tabSize, boolean offSide, FoldingHelper helper, OnigRegExp pattern, AsyncIncrementalAnalyzeManager<?, ?>.CodeBlockAnalyzeDelegate delegate) throws Exception {
+    public static FoldingRegions computeRanges(Content model, int tabSize, boolean offSide, FoldingHelper helper, AsyncIncrementalAnalyzeManager<?, ?>.CodeBlockAnalyzeDelegate delegate) throws Exception {
 
         RangesCollector result = new RangesCollector(/*tabSize*/);
 
@@ -116,10 +113,12 @@ public class IndentRange {
                 }
                 continue; // only whitespace
             }
-            OnigResult m;
-            if (pattern != null && (m = helper.getResultFor(line)) != null) {
+            MatchResult m;
+            if ((m = helper.getResultFor(line)) != null) {
                 // folding pattern match
-                if (m.count() >= 2) { // start pattern match
+                var captureIndices = m.getCaptureIndices();
+                boolean startMatched = captureIndices.size() > 1 && captureIndices.get(1).getLength() > 0;
+                if (startMatched) { // start pattern match
                     // discard all regions until the folding pattern
                     int i = previousRegions.size() - 1;
                     while (i > 0 && previousRegions.get(i).indent != -2) {

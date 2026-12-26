@@ -56,7 +56,8 @@ dependencies {
     compileOnly(projects.editor)
     compileOnly(projects.onigurumaNative)
 
-    implementation(libs.gson)
+    api(libs.kotlin.textmate)
+    api(libs.gson)
     implementation(libs.jcodings)
     implementation(libs.joni)
 

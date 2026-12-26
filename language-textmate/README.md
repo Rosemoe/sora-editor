@@ -5,8 +5,13 @@
 This module provide language support and theme configuration based
 on [TextMate](https://macromates.com/) rule files.
 
-The core implementation of TextMate functionality is
-from [tm4e](https://github.com/eclipse-tm4e/tm4e).
+The core TextMate implementation uses
+[kotlin-textmate](https://github.com/ivan-magda/kotlin-textmate).
+Language configuration support is adapted from
+[tm4e](https://github.com/eclipse-tm4e/tm4e).
+
+XML property list (PList) and JSON grammars are supported; themes must be JSON. YAML is not supported.
+`IGrammarSource` and `IThemeSource` live in `io.github.rosemoe.sora.langs.textmate.registry`.
 
 ## Features
 

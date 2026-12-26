@@ -1,7 +1,7 @@
 /*
  *    sora-editor - the awesome code editor for Android
  *    https://github.com/Rosemoe/sora-editor
- *    Copyright (C) 2020-2024  Rosemoe
+ *    Copyright (C) 2020-2026  Rosemoe
  *
  *     This library is free software; you can redistribute it and/or
  *     modify it under the terms of the GNU Lesser General Public
@@ -25,22 +25,27 @@ package io.github.rosemoe.sora.langs.textmate.registry;
 
 import android.util.Pair;
 
-import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.tm4e.core.grammar.IGrammar;
-import org.eclipse.tm4e.core.registry.IGrammarSource;
-import org.eclipse.tm4e.core.registry.IThemeSource;
-import org.eclipse.tm4e.core.registry.Registry;
+import androidx.annotation.Nullable;
+
 import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
 
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
+import dev.textmate.grammar.Grammar;
+import dev.textmate.grammar.StandardTokenType;
+import dev.textmate.grammar.TokenMetadataConfig;
+import dev.textmate.grammar.raw.GrammarReader;
+import dev.textmate.grammar.raw.RawGrammar;
+import dev.textmate.registry.Registry;
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage;
+import io.github.rosemoe.sora.langs.textmate.onig.TextMateOnigLib;
 import io.github.rosemoe.sora.langs.textmate.registry.dsl.LanguageDefinitionListBuilder;
 import io.github.rosemoe.sora.langs.textmate.registry.model.GrammarDefinition;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
@@ -51,7 +56,7 @@ public class GrammarRegistry {
 
     private static GrammarRegistry instance;
 
-    private Registry registry = new Registry();
+    private Registry registry = new Registry(scopeName -> null, TextMateOnigLib.getInstance());
 
     private GrammarRegistry parent;
 
@@ -63,10 +68,11 @@ public class GrammarRegistry {
 
     private final Map<String, GrammarDefinition> scopeName2GrammarDefinition = new LinkedHashMap<>();
 
+    private final Map<String, Map<String, Integer>> embeddedLanguageIds = new LinkedHashMap<>();
+
     public synchronized static GrammarRegistry getInstance() {
         if (instance == null) {
             instance = new GrammarRegistry();
-            instance.initThemeListener();
         }
         return instance;
     }
@@ -78,33 +84,20 @@ public class GrammarRegistry {
         this.parent = parent;
     }
 
-    private void initThemeListener() {
-        var themeRegistry = ThemeRegistry.getInstance();
-
-        ThemeRegistry.ThemeChangeListener themeChangeListener = newTheme -> {
-            try {
-                setTheme(newTheme);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        };
-        if (!themeRegistry.hasListener(themeChangeListener)) {
-            themeRegistry.addListener(themeChangeListener);
-        }
-    }
-
-
     @Nullable
-    public IGrammar findGrammar(String scopeName) {
+    public Grammar findGrammar(String scopeName) {
         return findGrammar(scopeName, true);
     }
 
-    public IGrammar findGrammar(String scopeName, boolean findInParent) {
+    @Nullable
+    public Grammar findGrammar(String scopeName, boolean findInParent) {
 
-        var grammar = registry.grammarForScopeName(scopeName);
+        if (registry != null) {
+            var grammar = registry.loadGrammar(scopeName);
 
-        if (grammar != null) {
-            return grammar;
+            if (grammar != null) {
+                return grammar;
+            }
         }
 
         if (!findInParent) {
@@ -115,20 +108,18 @@ public class GrammarRegistry {
             return null;
         }
 
-
         return parent.findGrammar(scopeName, true);
     }
 
-
     /**
-     * Adapted to use streams to read and load language configuration files by yourself {@link TextMateLanguage#create(IGrammarSource, Reader, IThemeSource)}.
+     * Adapted to use streams to read and load language configuration files by yourself.
      *
      * @param languageConfiguration loaded language configuration
      * @param grammar               Binding to grammar
      * @deprecated The grammar file and language configuration file should in most cases be on local file, use {@link GrammarDefinition#getLanguageConfiguration()} and {@link FileResolver} to read the language configuration file
      */
     @Deprecated
-    public synchronized void languageConfigurationToGrammar(LanguageConfiguration languageConfiguration, IGrammar grammar) {
+    public synchronized void languageConfigurationToGrammar(LanguageConfiguration languageConfiguration, Grammar grammar) {
         languageConfigurationMap.put(grammar.getScopeName(), languageConfiguration);
     }
 
@@ -156,80 +147,95 @@ public class GrammarRegistry {
         return parent.findLanguageConfiguration(scopeName, true);
     }
 
-
-    public Pair<IGrammar, LanguageConfiguration> loadLanguageAndLanguageConfiguration(GrammarDefinition grammarDefinition) {
+    public Pair<Grammar, LanguageConfiguration> loadLanguageAndLanguageConfiguration(GrammarDefinition grammarDefinition) {
         var grammar = loadGrammar(grammarDefinition);
-
         var languageConfiguration = findLanguageConfiguration(grammar.getScopeName(), false);
-
         return Pair.create(grammar, languageConfiguration);
     }
 
-    public List<IGrammar> loadGrammars(LanguageDefinitionListBuilder builder) {
+    public List<Grammar> loadGrammars(LanguageDefinitionListBuilder builder) {
         return loadGrammars(builder.build());
     }
 
-    public List<IGrammar> loadGrammars(List<GrammarDefinition> list) {
+    public List<Grammar> loadGrammars(List<GrammarDefinition> list) {
         prepareLoadGrammars(list);
-        return list.stream().map(this::loadGrammar).collect(Collectors.toList());
+        var result = new ArrayList<Grammar>(list.size());
+        for (var definition : list) {
+            result.add(loadGrammar(definition));
+        }
+        return result;
     }
 
-    public List<IGrammar> loadGrammars(String jsonPath) {
+    public List<Grammar> loadGrammars(String jsonPath) {
         return loadGrammars(LanguageDefinitionReader.read(jsonPath));
     }
 
-    public synchronized IGrammar loadGrammar(GrammarDefinition grammarDefinition) {
+    public synchronized Grammar loadGrammar(GrammarDefinition grammarDefinition) {
         var languageName = grammarDefinition.getName();
 
         if (grammarFileName2ScopeName.containsKey(languageName) && grammarDefinition.getScopeName() != null) {
-            //loaded
-            return registry.grammarForScopeName(grammarDefinition.getScopeName());
+            var loaded = registry == null ? null : registry.loadGrammar(grammarDefinition.getScopeName());
+            if (loaded != null) {
+                return loaded;
+            }
         }
-
 
         var grammar = doLoadGrammar(grammarDefinition);
 
-        if (grammarDefinition.getScopeName() != null) {
-            grammarFileName2ScopeName.put(languageName, grammarDefinition.getScopeName());
-            scopeName2GrammarDefinition.put(grammar.getScopeName(), grammarDefinition);
-        }
+        grammarFileName2ScopeName.put(languageName, grammar.getScopeName());
+        scopeName2GrammarDefinition.put(grammar.getScopeName(), grammarDefinition);
 
         return grammar;
-
     }
 
-
-    private synchronized IGrammar doLoadGrammar(GrammarDefinition grammarDefinition) {
+    private synchronized Grammar doLoadGrammar(GrammarDefinition grammarDefinition) {
 
         var languageConfigurationPath = grammarDefinition.getLanguageConfiguration();
+        LanguageConfiguration loadedLanguageConfiguration = null;
 
         if (languageConfigurationPath != null) {
-
             var languageConfigurationStream = FileProviderRegistry.getInstance()
                     .tryGetInputStream(languageConfigurationPath);
 
             if (languageConfigurationStream != null) {
-
-                var languageConfiguration = LanguageConfiguration.load(
-                        new InputStreamReader(languageConfigurationStream)
-                );
-
-                languageConfigurationMap.put(grammarDefinition.getScopeName(), languageConfiguration);
-
+                try (var reader = new InputStreamReader(languageConfigurationStream)) {
+                    loadedLanguageConfiguration = LanguageConfiguration.load(reader);
+                } catch (Exception e) {
+                    throw new RuntimeException("Failed to load language configuration " + languageConfigurationPath, e);
+                }
             }
         }
 
-        IGrammar grammar;
+        var source = grammarDefinition.getGrammar();
+        var contentType = source.getContentType();
+        if (contentType != IGrammarSource.ContentType.JSON
+                && contentType != IGrammarSource.ContentType.XML) {
+            throw new IllegalArgumentException("Only JSON and XML property list (PList) TextMate grammars are supported, got "
+                    + contentType + " for " + source.getFilePath());
+        }
 
-        if (!grammarDefinition.getEmbeddedLanguages().isEmpty()) {
-            grammar = registry.addGrammar(grammarDefinition.getGrammar());
-        } else {
-            grammar = registry.addGrammar(
-                    grammarDefinition.getGrammar(),
-                    null,
-                    getOrPullGrammarId(grammarDefinition.getScopeName()),
-                    findGrammarIds(grammarDefinition.getEmbeddedLanguages())
-            );
+        final RawGrammar rawGrammar;
+        try (Reader reader = source.getReader()) {
+            if (contentType == IGrammarSource.ContentType.JSON) {
+                rawGrammar = GrammarReader.INSTANCE.readGrammar(reader);
+            } else {
+                rawGrammar = GrammarReader.INSTANCE.readGrammarFromPlist(reader);
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to read grammar " + source.getFilePath(), e);
+        }
+        if (rawGrammar == null) {
+            throw new IllegalArgumentException("Failed to read grammar " + source.getFilePath());
+        }
+
+        if (registry == null) {
+            throw new IllegalStateException("GrammarRegistry has been disposed");
+        }
+
+        registry.addGrammar(rawGrammar);
+        var grammar = registry.loadGrammar(rawGrammar.getScopeName());
+        if (grammar == null) {
+            throw new IllegalStateException("Failed to compile grammar " + rawGrammar.getScopeName());
         }
 
         if (grammarDefinition.getScopeName() != null && !grammar.getScopeName().equals(grammarDefinition.getScopeName())) {
@@ -238,10 +244,14 @@ public class GrammarRegistry {
                             grammar.getScopeName(), grammarDefinition.getScopeName()));
         }
 
+        if (loadedLanguageConfiguration != null) {
+            languageConfigurationMap.put(grammar.getScopeName(), loadedLanguageConfiguration);
+        }
+        getOrPullGrammarId(grammar.getScopeName());
+        embeddedLanguageIds.put(grammar.getScopeName(), findGrammarIds(grammarDefinition.getEmbeddedLanguages()));
+
         return grammar;
-
     }
-
 
     private void prepareLoadGrammars(List<GrammarDefinition> grammarDefinitions) {
         for (var grammar : grammarDefinitions) {
@@ -249,13 +259,21 @@ public class GrammarRegistry {
         }
     }
 
-    public synchronized void setTheme(ThemeModel themeModel) throws Exception {
-        if (!themeModel.isLoaded()) {
-            themeModel.load(registry.getColorMap());
+    public synchronized TokenMetadataConfig createTokenMetadataConfig(String scopeName) {
+        var initialLanguageId = getOrPullGrammarId(scopeName);
+        var embedded = embeddedLanguageIds.get(scopeName);
+        if (embedded == null) {
+            embedded = Collections.emptyMap();
         }
-        registry.setTheme(themeModel.getTheme());
+        return new TokenMetadataConfig(initialLanguageId, embedded, Collections.emptyMap());
     }
 
+    @Deprecated
+    public synchronized void setTheme(ThemeModel themeModel) throws Exception {
+        if (!themeModel.isLoaded()) {
+            themeModel.load();
+        }
+    }
 
     private synchronized int getOrPullGrammarId(String scopeName) {
         var id = scopeName2GrammarId.get(scopeName);
@@ -268,7 +286,6 @@ public class GrammarRegistry {
 
         return id;
     }
-
 
     private synchronized Map<String, Integer> findGrammarIds(Map<String, String> scopeName2LanguageName) {
         var result = new HashMap<String, Integer>();
@@ -299,22 +316,14 @@ public class GrammarRegistry {
         languageConfigurationMap.clear();
         scopeName2GrammarId.clear();
         scopeName2GrammarDefinition.clear();
-
-        // if (parent == null) {
-        // ? need?
-        //FileProviderRegistry.getInstance().dispose();
-        // }
+        embeddedLanguageIds.clear();
 
         if (parent != null && closeParent) {
             parent.dispose(true);
         }
-
-
     }
 
     public void dispose() {
         dispose(false);
     }
-
-
 }

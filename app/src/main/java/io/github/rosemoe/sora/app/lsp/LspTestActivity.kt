@@ -73,7 +73,7 @@ import org.eclipse.lsp4j.WorkspaceFolder
 import org.eclipse.lsp4j.WorkspaceFoldersChangeEvent
 import org.eclipse.lsp4j.jsonrpc.messages.Either
 import org.eclipse.lsp4j.services.LanguageServer
-import org.eclipse.tm4e.core.registry.IThemeSource
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
@@ -287,7 +287,9 @@ class LspTestActivity : BaseEditorActivity() {
         themeRegistry.loadTheme(
             ThemeModel(
                 IThemeSource.fromInputStream(
-                    FileProviderRegistry.getInstance().tryGetInputStream(path), path, null
+                    checkNotNull(FileProviderRegistry.getInstance().tryGetInputStream(path)) {
+                        "Theme asset not found: $path"
+                    }, path, null
                 ), "ayu-dark"
             )
         )

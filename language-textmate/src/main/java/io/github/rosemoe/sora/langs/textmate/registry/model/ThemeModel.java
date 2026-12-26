@@ -1,7 +1,7 @@
 /*
  *    sora-editor - the awesome code editor for Android
  *    https://github.com/Rosemoe/sora-editor
- *    Copyright (C) 2020-2024  Rosemoe
+ *    Copyright (C) 2020-2026  Rosemoe
  *
  *     This library is free software; you can redistribute it and/or
  *     modify it under the terms of the GNU Lesser General Public
@@ -23,15 +23,19 @@
  */
 package io.github.rosemoe.sora.langs.textmate.registry.model;
 
-import org.eclipse.tm4e.core.internal.theme.Theme;
-import org.eclipse.tm4e.core.internal.theme.raw.IRawTheme;
-import org.eclipse.tm4e.core.internal.theme.raw.RawTheme;
-import org.eclipse.tm4e.core.internal.theme.raw.RawThemeReader;
-import org.eclipse.tm4e.core.registry.IThemeSource;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import org.jetbrains.annotations.Nullable;
 
+import java.io.ByteArrayInputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import dev.textmate.theme.Theme;
+import dev.textmate.theme.ThemeReader;
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource;
 import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
 
 public class ThemeModel {
@@ -39,7 +43,7 @@ public class ThemeModel {
     public static final ThemeModel EMPTY = new ThemeModel("EMPTY");
     private IThemeSource themeSource;
 
-    private IRawTheme rawTheme;
+    private JsonObject rawTheme;
 
     private Theme theme;
 
@@ -61,7 +65,7 @@ public class ThemeModel {
         themeSource = null;
         rawTheme = null;
         this.name = name;
-        theme = Theme.createFromRawTheme(null, null);
+        theme = ThemeReader.INSTANCE.readTheme(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
     }
 
     public void setDark(boolean dark) {
@@ -73,12 +77,33 @@ public class ThemeModel {
     }
 
     public void load() throws Exception {
-        load(null);
+        if (themeSource.getContentType() != IThemeSource.ContentType.JSON) {
+            throw new IllegalArgumentException("Only JSON TextMate themes are supported, got "
+                    + themeSource.getContentType() + " for " + themeSource.getFilePath());
+        }
+        final String json;
+        try (Reader reader = themeSource.getReader()) {
+            final var builder = new StringBuilder();
+            final var buffer = new char[8192];
+            int count;
+            while ((count = reader.read(buffer)) != -1) {
+                if (count > 0) {
+                    builder.append(buffer, 0, count);
+                }
+            }
+            json = builder.toString();
+        }
+        final var element = JsonParser.parseString(json);
+        if (!element.isJsonObject()) {
+            throw new IllegalArgumentException("Invalid theme JSON in " + themeSource.getFilePath());
+        }
+        rawTheme = element.getAsJsonObject();
+        theme = ThemeReader.INSTANCE.readTheme(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Deprecated
     public void load(List<String> colorMap) throws Exception {
-        rawTheme = RawThemeReader.readTheme(themeSource);
-        theme = Theme.createFromRawTheme(rawTheme, colorMap);
+        load();
     }
 
     public boolean isLoaded() {
@@ -91,7 +116,7 @@ public class ThemeModel {
     }
 
     @Nullable
-    public IRawTheme getRawTheme() {
+    public JsonObject getRawTheme() {
         return rawTheme;
     }
 

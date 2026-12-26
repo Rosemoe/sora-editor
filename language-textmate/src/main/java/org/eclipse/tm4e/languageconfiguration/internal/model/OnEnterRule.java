@@ -13,8 +13,7 @@
 package org.eclipse.tm4e.languageconfiguration.internal.model;
 
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.tm4e.core.TMException;
-import org.eclipse.tm4e.core.internal.utils.StringUtils;
+import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
 
 /**
  * Describes a rule to be evaluated when pressing Enter.
@@ -57,7 +56,7 @@ public final class OnEnterRule {
 	/**
 	 * Only for unit tests
 	 *
-	 * @throws TMException if beforeText, afterText or previousLineText contain invalid regex pattern
+	 * @throws IllegalArgumentException if beforeText, afterText or previousLineText contain invalid regex pattern
 	 */
 	OnEnterRule(final String beforeText, final @Nullable String afterText, final @Nullable String previousLineText,
 			final EnterAction action) {

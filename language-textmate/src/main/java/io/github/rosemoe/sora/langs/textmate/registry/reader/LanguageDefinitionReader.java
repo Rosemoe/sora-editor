@@ -28,7 +28,7 @@ import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonObject;
 import com.google.gson.annotations.SerializedName;
 
-import org.eclipse.tm4e.core.registry.IGrammarSource;
+import io.github.rosemoe.sora.langs.textmate.registry.IGrammarSource;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;

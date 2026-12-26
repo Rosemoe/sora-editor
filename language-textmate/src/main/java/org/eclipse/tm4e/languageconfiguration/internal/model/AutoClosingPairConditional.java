@@ -15,7 +15,7 @@ import androidx.annotation.NonNull;
 
 import java.util.List;
 
-import org.eclipse.tm4e.core.internal.utils.StringUtils;
+import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
 
 /**
  * @see <a href=

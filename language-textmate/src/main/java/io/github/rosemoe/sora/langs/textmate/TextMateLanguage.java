@@ -29,9 +29,9 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.WorkerThread;
 
-import org.eclipse.tm4e.core.grammar.IGrammar;
-import org.eclipse.tm4e.core.registry.IThemeSource;
+import dev.textmate.grammar.Grammar;
 import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource;
 
 import io.github.rosemoe.sora.lang.EmptyLanguage;
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager;
@@ -72,7 +72,7 @@ public class TextMateLanguage extends EmptyLanguage {
 
     private TextMateNewlineHandler newlineHandler;
 
-    protected TextMateLanguage(IGrammar grammar,
+    protected TextMateLanguage(Grammar grammar,
                                LanguageConfiguration languageConfiguration,
                                GrammarRegistry grammarRegistry,
                                ThemeRegistry themeRegistry,
@@ -180,14 +180,14 @@ public class TextMateLanguage extends EmptyLanguage {
     }
 
 
-    private void createAnalyzerAndNewlineHandler(IGrammar grammar, LanguageConfiguration languageConfiguration) {
+    private void createAnalyzerAndNewlineHandler(Grammar grammar, LanguageConfiguration languageConfiguration) {
         var old = textMateAnalyzer;
         if (old != null) {
             old.setReceiver(null);
             old.destroy();
         }
         try {
-            textMateAnalyzer = new TextMateAnalyzer(this, grammar, languageConfiguration, /*grammarRegistry,*/ themeRegistry);
+            textMateAnalyzer = new TextMateAnalyzer(this, grammar, languageConfiguration, grammarRegistry, themeRegistry);
         } catch (Exception e) {
             Log.w(LOG_TAG, "Failed to create analyzer for TextMate", e);
         }

@@ -44,7 +44,7 @@ import org.eclipse.lsp4j.MessageParams;
 import org.eclipse.lsp4j.WorkspaceFolder;
 import org.eclipse.lsp4j.WorkspaceFoldersChangeEvent;
 import org.eclipse.lsp4j.services.LanguageServer;
-import org.eclipse.tm4e.core.registry.IThemeSource;
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource;
 
 import java.io.File;
 import java.io.FileInputStream;

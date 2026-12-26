@@ -6,6 +6,6 @@
 # Ignore optional component
 -dontwarn io.github.rosemoe.oniguruma.OnigNative
 # Preserve the reachability fence on Android versions before API 28.
--keepclassmembers,allowobfuscation class org.eclipse.tm4e.core.internal.oniguruma.impl.onig.NativeOnigReachability {
+-keepclassmembers,allowobfuscation class io.github.rosemoe.sora.langs.textmate.onig.NativeOnigReachability {
     private static volatile java.lang.Object legacyFence;
 }

@@ -1,7 +1,7 @@
 /*
  *    sora-editor - the awesome code editor for Android
  *    https://github.com/Rosemoe/sora-editor
- *    Copyright (C) 2020-2024  Rosemoe
+ *    Copyright (C) 2020-2026  Rosemoe
  *
  *     This library is free software; you can redistribute it and/or
  *     modify it under the terms of the GNU Lesser General Public
@@ -23,11 +23,11 @@
  */
 package io.github.rosemoe.sora.langs.textmate.folding;
 
-import org.eclipse.tm4e.core.internal.oniguruma.OnigResult;
+import dev.textmate.regex.MatchResult;
 
 public interface FoldingHelper {
 
-    OnigResult getResultFor(int line);
+    MatchResult getResultFor(int line);
 
     int getIndentFor(int line);
 

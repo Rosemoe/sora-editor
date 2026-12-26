@@ -25,7 +25,8 @@ package io.github.rosemoe.sora.langs.textmate.registry;
 
 import org.eclipse.jdt.annotation.NonNull;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.tm4e.core.registry.IThemeSource;
+import com.google.gson.JsonElement;
+
 
 import java.util.ArrayList;
 import java.util.List;
@@ -102,7 +103,8 @@ public class ThemeRegistry {
                 continue;
             }
 
-            if (name.equals(rawTheme.getName())) {
+            final JsonElement rawName = rawTheme.get("name");
+            if (rawName != null && rawName.isJsonPrimitive() && name.equals(rawName.getAsString())) {
                 return themeModel;
             }
         }
