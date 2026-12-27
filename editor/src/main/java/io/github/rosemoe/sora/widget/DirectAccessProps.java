@@ -579,4 +579,14 @@ public class DirectAccessProps implements Serializable {
     @NonNull
     public MinimapConfig minimapConfig = MinimapConfig.Companion.getDefaultConfig();
 
+    /**
+     * Number of rows to keep between a position made visible by
+     * {@link CodeEditor#ensurePositionVisible(int, int, boolean)} and the bottom edge of the
+     * editor.
+     * <p>
+     * The default value is {@code 1}.
+     */
+    @IntRange(from = 0)
+    public int bottomCursorMarginRows = 1;
+
 }
