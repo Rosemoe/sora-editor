@@ -29,67 +29,86 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import java.lang.ref.WeakReference;
+import java.util.List;
 
+import io.github.rosemoe.sora.event.ColorSchemeUpdateEvent;
 import io.github.rosemoe.sora.event.SelectionChangeEvent;
 import io.github.rosemoe.sora.lang.analysis.AnalyzeManager;
 import io.github.rosemoe.sora.lang.analysis.StyleReceiver;
 import io.github.rosemoe.sora.lang.analysis.StyleUpdateRange;
 import io.github.rosemoe.sora.lang.brackets.BracketsProvider;
-import io.github.rosemoe.sora.lang.brackets.PairedBracket;
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticProvider;
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer;
-import io.github.rosemoe.sora.lang.styling.HighlightTextProvider;
 import io.github.rosemoe.sora.lang.styling.HighlightTextContainer;
+import io.github.rosemoe.sora.lang.styling.HighlightTextProvider;
+import io.github.rosemoe.sora.lang.styling.Span;
 import io.github.rosemoe.sora.lang.styling.Styles;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintProvider;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintsContainer;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchProvider;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchesContainer;
 
-public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, DiagnosticProvider, HighlightTextProvider {
+public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, DiagnosticProvider, HighlightTextProvider, StylePatchProvider {
 
     private final WeakReference<CodeEditor> editorRef;
-    private PairedBracket foundPair;
-    private BracketsProvider bracketsProvider;
+    private final BracketHighlighter brackets = new BracketHighlighter();
     private DiagnosticsContainer diagnostics;
     private InlayHintsContainer inlayHints;
     private HighlightTextContainer highlightTexts;
+    private StylePatchesContainer stylePatches;
 
     EditorStyleDelegate(@NonNull CodeEditor editor) {
         editorRef = new WeakReference<>(editor);
-        editor.subscribeEvent(SelectionChangeEvent.class, (event, __) -> {
-            if (!event.isSelected()) {
-                postUpdateBracketPair();
+        editor.subscribeEvent(SelectionChangeEvent.class, (event, __) -> postUpdateBracketPair());
+        editor.subscribeEvent(ColorSchemeUpdateEvent.class, (event, __) -> {
+            var ed = editorRef.get();
+            if (ed != null) {
+                brackets.onColorSchemeChanged(ed);
             }
         });
     }
 
-    void onTextChange() {
-        //  Should we do this?
-        //bracketsProvider = null;
-        //foundPair = null;
+    boolean isBracketPairColorizationEnabled() {
+        return brackets.getColorizationEnabled();
+    }
+
+    void setBracketPairColorizationEnabled(boolean enabled) {
+        brackets.setColorizationEnabled(editorRef.get(), enabled);
+    }
+
+    void updateBracketPatchesOnInsertion(int startLine, int startColumn, int endLine, int endColumn) {
+        brackets.onEdit(true, startLine, startColumn, endLine, endColumn);
+    }
+
+    void updateBracketPatchesOnDeletion(int startLine, int startColumn, int endLine, int endColumn) {
+        brackets.onEdit(false, startLine, startColumn, endLine, endColumn);
+    }
+
+    @NonNull
+    List<Span> applyBracketPatches(@NonNull CodeEditor editor, int line, int lineLength, @NonNull List<Span> spans) {
+        return brackets.applySpans(editor, line, lineLength, spans);
+    }
+
+    @Nullable
+    HighlightTextContainer getMatchedBracketHighlights(@NonNull CodeEditor editor) {
+        return brackets.matchedHighlights(editor);
     }
 
     void postUpdateBracketPair() {
         runOnUiThread(() -> {
-            final var provider = bracketsProvider;
-            final var editor = editorRef.get();
-            if (provider != null && editor != null && !editor.getCursor().isSelected() && editor.isHighlightBracketPair()) {
-                foundPair = provider.getPairedBracketAt(editor.getText(), editor.getCursor().getLeft());
-                editor.invalidate();
+            var editor = editorRef.get();
+            if (editor != null) {
+                brackets.updateMatchedPair(editor, false);
             }
         });
     }
 
-    @Nullable
-    public PairedBracket getFoundBracketPair() {
-        return foundPair;
-    }
-
     void reset() {
-        foundPair = null;
-        bracketsProvider = null;
+        brackets.reset();
         diagnostics = null;
         inlayHints = null;
         highlightTexts = null;
+        stylePatches = null;
     }
 
     private void runOnUiThread(Runnable operation) {
@@ -117,6 +136,7 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
                 if (action != null) {
                     action.run();
                 }
+                brackets.onStylesUpdated(editor, false);
                 editor.setStyles(styles);
             });
         }
@@ -149,6 +169,15 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
     }
 
     @Override
+    public void setStylePatches(@NonNull AnalyzeManager sourceManager, @Nullable StylePatchesContainer stylePatches) {
+        var editor = editorRef.get();
+        if (editor != null && sourceManager == editor.getEditorLanguage().getAnalyzeManager()) {
+            this.stylePatches = stylePatches;
+            runOnUiThread(editor::invalidateStylePatches);
+        }
+    }
+
+    @Override
     public void provideInlayHints(@NonNull InlayHintsContainer container) {
         if (inlayHints != null) {
             container.addAll(inlayHints);
@@ -165,28 +194,36 @@ public class EditorStyleDelegate implements StyleReceiver, InlayHintProvider, Di
     @Override
     public void provideHighlightTexts(@NonNull HighlightTextContainer container) {
         if (highlightTexts != null) {
-            container.addAll(highlightTexts.asList());
+            container.addAll(highlightTexts);
+        }
+    }
+
+    @Override
+    public void provideStylePatches(@NonNull StylePatchesContainer container) {
+        if (stylePatches != null) {
+            container.addAll(stylePatches);
         }
     }
 
     @Override
     public void updateBracketProvider(@NonNull AnalyzeManager sourceManager, @Nullable BracketsProvider provider) {
-        var editor = editorRef.get();
-        if (editor != null && sourceManager == editor.getEditorLanguage().getAnalyzeManager() && bracketsProvider != provider) {
-            this.bracketsProvider = provider;
-            postUpdateBracketPair();
-        }
+        runOnUiThread(() -> {
+            var editor = editorRef.get();
+            if (editor == null || sourceManager != editor.getEditorLanguage().getAnalyzeManager()) {
+                return;
+            }
+            brackets.onProviderChanged(editor, provider);
+        });
     }
 
     @Override
     public void updateStyles(@NonNull AnalyzeManager sourceManager, @NonNull Styles styles, @NonNull StyleUpdateRange range) {
         var editor = editorRef.get();
         if (editor != null && sourceManager == editor.getEditorLanguage().getAnalyzeManager()) {
-            runOnUiThread(() -> editor.updateStyles(styles, range));
+            runOnUiThread(() -> {
+                brackets.onStylesUpdated(editor, true);
+                editor.updateStyles(styles, range);
+            });
         }
-    }
-
-    public void clearFoundBracketPair() {
-        this.foundPair = null;
     }
 }

@@ -48,7 +48,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 import androidx.collection.MutableIntList;
-import androidx.collection.MutableLongLongMap;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -67,6 +66,7 @@ import io.github.rosemoe.sora.lang.completion.snippet.SnippetItem;
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion;
 import io.github.rosemoe.sora.lang.styling.CodeBlock;
 import io.github.rosemoe.sora.lang.styling.EmptyReader;
+import io.github.rosemoe.sora.lang.styling.HighlightTextContainer;
 import io.github.rosemoe.sora.lang.styling.Span;
 import io.github.rosemoe.sora.lang.styling.Spans;
 import io.github.rosemoe.sora.lang.styling.Styles;
@@ -119,7 +119,6 @@ public class EditorRenderer {
     private final LongArrayList postDrawLineNumbers = new LongArrayList();
     private final MutableIntList postDrawCurrentLines = new MutableIntList();
     private final LongArrayList matchedPositions = new LongArrayList();
-    private final MutableLongLongMap highlightPositions = new MutableLongLongMap();
     private final SparseArray<ContentLine> preloadedLines = new SparseArray<>();
     private final SparseArray<Directions> preloadedDirections = new SparseArray<>();
     private final CodeEditor editor;
@@ -368,6 +367,10 @@ public class EditorRenderer {
         return getLine(line).length();
     }
 
+    private List<Span> getSpansOnLineWithStylePatches(Spans.Reader reader, int line, int lineLength) {
+        return editor.applyStylePatches(line, lineLength, SpansUtils.getSpansOnLine(reader, line));
+    }
+
     // draw methods
 
     @RequiresApi(29)
@@ -394,7 +397,7 @@ public class EditorRenderer {
         var cache = editor.getRenderContext().getCache().queryMeasureCache(row.lineIndex);
         var widths = cache != null && cache.getUpdateTimestamp() >= displayTimestamp ? cache.getWidths() : null;
         widths = widths != null && widths.getSize() > line.length() ? widths : null;
-        setTextRow(tr, row.lineIndex, line, row.startColumn, row.endColumn, SpansUtils.getSpansOnLine(spanReader, row.lineIndex), row.inlayHints, content.getLineDirections(row.lineIndex), widths);
+        setTextRow(tr, row.lineIndex, line, row.startColumn, row.endColumn, getSpansOnLineWithStylePatches(spanReader, row.lineIndex, line.length()), row.inlayHints, content.getLineDirections(row.lineIndex), widths);
         applySelectedTextRange(tr, row.lineIndex, line);
         return tr;
     }
@@ -423,7 +426,7 @@ public class EditorRenderer {
         var cache = editor.getRenderContext().getCache().queryMeasureCache(line);
         var widths = cache != null && cache.getUpdateTimestamp() >= displayTimestamp ? cache.getWidths() : null;
         widths = widths != null && widths.getSize() > lineBuf.length() ? widths : null;
-        setTextRow(tr, line, lineBuf, 0, columnCount, SpansUtils.getSpansOnLine(spans, line), lineInlays, getLineDirections(line), widths);
+        setTextRow(tr, line, lineBuf, 0, columnCount, getSpansOnLineWithStylePatches(spans, line, columnCount), lineInlays, getLineDirections(line), widths);
         applySelectedTextRange(tr, line, lineBuf);
         if (canvas != null) {
             canvas.save();
@@ -521,7 +524,6 @@ public class EditorRenderer {
         float stuckLineBottom = getStuckLineBottom(stuckLines);
         canvas.clipRect(0, stuckLineBottom, editor.getWidth(), editor.getHeight());
         drawRows(canvas, textOffset, postDrawLineNumbers, postDrawCursor, postDrawCurrentLines, firstLn, stuckLines);
-        patchHighlightedDelimiters(canvas, textOffset);
         drawDiagnosticIndicators(canvas, offsetX);
         canvas.restore();
 
@@ -1215,9 +1217,7 @@ public class EditorRenderer {
         RowIterator rowIterator = editor.getLayout().obtainRowIterator(firstVis, preloadedLines);
         Spans spans = editor.getStyles() == null ? null : editor.getStyles().spans;
         var matchedPositions = this.matchedPositions;
-        var highlightPositions = this.highlightPositions;
         matchedPositions.clear();
-        highlightPositions.clear();
         int currentLine = cursor.isSelected() ? -1 : cursor.getLeftLine();
         int currentLineBgColor = editor.getColorScheme().getColor(EditorColorScheme.CURRENT_LINE);
         int currentRow = cursor.isSelected() ? -1 : editor.getLayout().getRowIndexForPosition(cursor.getLeft());
@@ -1313,7 +1313,6 @@ public class EditorRenderer {
             int columnCount = getColumnCount(line);
             if (lastPreparedLine != line) {
                 editor.computeMatchedPositions(line, matchedPositions);
-                editor.computeHighlightPositions(line, highlightPositions);
                 prepareLine(line);
                 lastPreparedLine = line;
             }
@@ -1334,18 +1333,8 @@ public class EditorRenderer {
                 }
             }
 
-            // Draw highlight text background
-            if (highlightPositions.getSize() > 0) {
-                int finalRow = row;
-                var tr = createTextRow(row);
-                highlightPositions.forEach((position, colorPair) -> {
-                    var start = IntPair.getFirst(position);
-                    var end = IntPair.getSecond(position);
-                    drawRowRegionBackground(canvas, finalRow, tr, start, end, rowInf.startColumn,
-                            rowInf.endColumn, IntPair.getFirst(colorPair), IntPair.getSecond(colorPair));
-                    return null;
-                });
-            }
+            // Draw highlight texts and under-text range overlays
+            drawRowHighlights(canvas, row, null, rowInf, paintingOffset, false);
 
             // Draw selected text background
             if (cursor.isSelected() && line >= cursor.getLeftLine() && line <= cursor.getRightLine()) {
@@ -1476,7 +1465,7 @@ public class EditorRenderer {
                     || (rowInf.endColumn - rowInf.startColumn > 128 && !editor.getProps().cacheRenderNodeForLongLines) /* Save memory */) {
                 // Draw without hardware acceleration
                 TextRow tr = new TextRow();
-                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, getLineDirections(line), lineCache);
+                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, getLineDirections(line), lineCache);
                 applySelectedTextRange(tr, line, lineBuf);
 
                 canvas.save();
@@ -1514,7 +1503,7 @@ public class EditorRenderer {
             // Draw non-printable characters
             if (circleRadius != 0f && (leadingWhitespaceEnd != columnCount || (nonPrintableFlags & CodeEditor.FLAG_DRAW_WHITESPACE_FOR_EMPTY_LINE) != 0)) {
                 TextRow tr = new TextRow();
-                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, getLineDirections(line), lineCache);
+                setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, getLineDirections(line), lineCache);
                 canvas.save();
                 canvas.translate(paintingOffset, editor.getRowTopOfText(row) - editor.getOffsetY());
                 bufferedDrawPoints.setOffsets(paintingOffset, editor.getRowTopOfText(row) - editor.getOffsetY());
@@ -1573,7 +1562,7 @@ public class EditorRenderer {
 
                 if (paintStart < paintEnd) {
                     TextRow tr = new TextRow();
-                    setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, SpansUtils.getSpansOnLine(reader, line), rowInf.inlayHints, content.getLineDirections(line), lineCache);
+                    setTextRow(tr, line, lineBuf, rowInf.startColumn, rowInf.endColumn, getSpansOnLineWithStylePatches(reader, line, columnCount), rowInf.inlayHints, content.getLineDirections(line), lineCache);
                     tmpRect.top = editor.getRowBottom(row) - editor.getOffsetY();
                     tmpRect.bottom = tmpRect.top + editor.getRowHeight() * 0.06f;
                     var finalOffset = paintingOffset;
@@ -1586,6 +1575,9 @@ public class EditorRenderer {
                     });
                 }
             }
+
+            // Draw over-text highlights and range overlays
+            drawRowHighlights(canvas, row, null, rowInf, paintingOffset, true);
 
             final var layout = editor.getLayout();
             // Draw cursors
@@ -1883,6 +1875,70 @@ public class EditorRenderer {
         }
     }
 
+    protected void drawRowHighlights(@NonNull Canvas canvas, int row, @Nullable TextRow tr,
+                                     @NonNull Row rowInf, float paintingOffset, boolean overText) {
+        tr = drawRowHighlightsFrom(editor.getHighlightTexts(), canvas, row, tr, rowInf, paintingOffset, overText);
+        if (!overText) {
+            drawRowHighlightsFrom(editor.styleDelegate.getMatchedBracketHighlights(editor), canvas, row, tr, rowInf, paintingOffset, false);
+        }
+    }
+
+    @Nullable
+    private TextRow drawRowHighlightsFrom(@Nullable HighlightTextContainer container, @NonNull Canvas canvas, int row, @Nullable TextRow tr,
+                                          @NonNull Row rowInf, float paintingOffset, boolean overText) {
+        if (container == null || container.isEmpty()) {
+            return tr;
+        }
+        int line = rowInf.lineIndex;
+        var highlights = container.getForLine(line);
+        if (highlights.isEmpty()) {
+            return tr;
+        }
+        int columnCount = getColumnCount(line);
+        float top = getRowTopForBackground(row) - editor.getOffsetY();
+        float bottom = getRowBottomForBackground(row) - editor.getOffsetY();
+        float textBottom = editor.getRowBottomOfText(row) - editor.getOffsetY();
+        float translateX = overText ? 0f : rowInf.renderTranslateX;
+        float width = editor.getWidth();
+        var scheme = editor.getColorScheme();
+        for (var hl : highlights) {
+            if (hl.getOverText() != overText) {
+                continue;
+            }
+            int start = Math.max(hl.getStartLine() < line ? 0 : hl.getStartColumn(), rowInf.startColumn);
+            int end = Math.min(hl.getEndLine() > line ? columnCount : hl.getEndColumn(), rowInf.endColumn);
+            if (start >= end) {
+                continue;
+            }
+            if (tr == null) {
+                tr = createTextRow(row);
+            }
+            var custom = hl.getRenderer();
+            var indicator = hl.getIndicatorStyle();
+            int color = hl.getColor().resolve(scheme);
+            int border = hl.getBorderColor().resolve(scheme);
+            tr.iterateBackgroundRegions(start, end, false, false, (left, right) -> {
+                tmpRect.set(paintingOffset + left, top, paintingOffset + right, bottom);
+                if (tmpRect.right + translateX < 0f || tmpRect.left + translateX > width) {
+                    return tmpRect.left + translateX <= width;
+                }
+                if (custom != null) {
+                    custom.draw(canvas, tmpRect, textBottom, paintOther, scheme);
+                    paintOther.setStyle(android.graphics.Paint.Style.FILL);
+                    paintOther.setStrokeWidth(0f);
+                    paintOther.setStrokeCap(android.graphics.Paint.Cap.BUTT);
+                } else if (indicator != null && indicator != DiagnosticIndicatorStyle.NONE) {
+                    paintOther.setColor(color);
+                    drawDiagnosticIndicator(canvas, indicator, row, tmpRect.left, tmpRect.right);
+                } else {
+                    drawRowBackgroundRectWithBorder(canvas, tmpRect, color, border);
+                }
+                return true;
+            });
+        }
+        return tr;
+    }
+
     /**
      * Draw background of a text region
      *
@@ -1920,14 +1976,17 @@ public class EditorRenderer {
     }
 
     protected void drawRowBackgroundRectWithBorder(Canvas canvas, RectF rect, int backgroundColor, int borderColor) {
-        paintGeneral.setColor(backgroundColor);
-        drawRowBackgroundRect(canvas, rect);
-        if (borderColor == 0) {
+        if (backgroundColor != 0) {
+            paintGeneral.setColor(backgroundColor);
+            drawRowBackgroundRect(canvas, rect);
+        }
+        float borderWidth = editor.getTextBorderWidth();
+        if (borderColor == 0 || borderWidth <= 0f) {
             return;
         }
         paintGeneral.setColor(borderColor);
         paintGeneral.setStyle(android.graphics.Paint.Style.STROKE);
-        paintGeneral.setStrokeWidth(editor.getTextBorderWidth());
+        paintGeneral.setStrokeWidth(borderWidth);
         drawRowBackgroundRect(canvas, rect);
         paintGeneral.setStyle(android.graphics.Paint.Style.FILL);
     }
@@ -2338,47 +2397,6 @@ public class EditorRenderer {
         }
     }
 
-    protected void patchHighlightedDelimiters(Canvas canvas, float textOffset) {
-        if (editor.inputConnection.composingText.isComposing() || !editor.getProps().highlightMatchingDelimiters || editor.getCursor().isSelected()) {
-            return;
-        }
-        var paired = editor.styleDelegate.getFoundBracketPair();
-        if (paired != null) {
-            var color = editor.getColorScheme().getColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_FOREGROUND);
-            var backgroundColor = editor.getColorScheme().getColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BACKGROUND);
-            var underlineColor = editor.getColorScheme().getColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_UNDERLINE);
-            var borderColor = editor.getColorScheme().getColor(EditorColorScheme.HIGHLIGHTED_DELIMITERS_BORDER);
-            var borderWidth = editor.getTextBorderWidth();
-            if (isInvalidTextBounds(paired.leftIndex, paired.leftLength) || isInvalidTextBounds(paired.rightIndex, paired.rightLength)) {
-                // Index out of bounds
-                return;
-            }
-
-            boolean continuous = paired.leftIndex + paired.leftLength == paired.rightIndex;
-            if (color != 0 || underlineColor != 0) {
-                if (continuous) {
-                    patchTextRegionWithColor(canvas, textOffset, paired.leftIndex, paired.rightIndex + paired.rightLength, color, backgroundColor, underlineColor);
-                } else {
-                    patchTextRegionWithColor(canvas, textOffset, paired.leftIndex, paired.leftIndex + paired.leftLength, color, backgroundColor, underlineColor);
-                    patchTextRegionWithColor(canvas, textOffset, paired.rightIndex, paired.rightIndex + paired.rightLength, color, backgroundColor, underlineColor);
-                }
-                backgroundColor = 0;
-            }
-            if (backgroundColor != 0 || (borderColor != 0 && borderWidth > 0)) {
-                if (continuous) {
-                    patchTextBackgroundRegions(canvas, textOffset, paired.leftIndex, paired.rightIndex + paired.rightLength, backgroundColor, borderWidth, borderColor);
-                } else {
-                    patchTextBackgroundRegions(canvas, textOffset, paired.leftIndex, paired.leftIndex + paired.leftLength, backgroundColor, borderWidth, borderColor);
-                    patchTextBackgroundRegions(canvas, textOffset, paired.rightIndex, paired.rightIndex + paired.rightLength, backgroundColor, borderWidth, borderColor);
-                }
-            }
-        }
-    }
-
-    protected boolean isInvalidTextBounds(int index, int length) {
-        return (index < 0 || length < 0 || index + length > content.length());
-    }
-
     protected void patchTextRegionWithColor(Canvas canvas, float textOffset, int start, int end, int color, int backgroundColor, int underlineColor) {
         paintGeneral.setColor(color);
         paintOther.setStrokeWidth(editor.getRowHeightOfText() * RenderingConstants.MATCHING_DELIMITERS_UNDERLINE_WIDTH_FACTOR);
@@ -2417,34 +2435,6 @@ public class EditorRenderer {
         paintGeneral.setTextSkewX(0f);
         paintGeneral.setStrikeThruText(false);
     }
-
-    protected void patchTextBackgroundRegions(Canvas canvas, float textOffset, int start, int end, int backgroundColor, float borderWidth, int borderColor) {
-        if (backgroundColor == 0 && (borderWidth <= 0 || borderColor == 0)) {
-            return;
-        }
-        patchTextRegions(canvas, textOffset, start, end, null, (float left, float right) -> {
-            if (textOffset + left < 0) {
-                return true;
-            }
-            tmpRect.top = getRowTopForBackground(0);
-            tmpRect.bottom = getRowBottomForBackground(0);
-            tmpRect.left = left;
-            tmpRect.right = right;
-            if (backgroundColor != 0) {
-                paintOther.setColor(backgroundColor);
-                drawRowBackgroundRect(canvas, tmpRect, paintOther);
-            }
-            if (borderWidth > 0 && borderColor != 0) {
-                paintOther.setStyle(android.graphics.Paint.Style.STROKE);
-                paintOther.setColor(borderColor);
-                paintOther.setStrokeWidth(borderWidth);
-                drawRowBackgroundRect(canvas, tmpRect, paintOther);
-                paintOther.setStyle(android.graphics.Paint.Style.FILL);
-            }
-            return textOffset + right > editor.getWidth();
-        });
-    }
-
 
     protected void patchTextRegions(Canvas canvas, float textOffset, int start, int end,
                                     @Nullable TextRow.DrawTextConsumer patch,

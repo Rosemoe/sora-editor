@@ -36,6 +36,11 @@ import io.github.rosemoe.sora.text.Content;
 public interface BracketsProvider {
 
     /**
+     * Level reported to {@link BracketConsumer} for unmatched opening or closing brackets.
+     */
+    int UNEXPECTED_LEVEL = -1;
+
+    /**
      * Get left and right brackets position in text
      *
      * @param text  The text in editor
@@ -44,5 +49,28 @@ public interface BracketsProvider {
      */
     @Nullable
     PairedBracket getPairedBracketAt(@NonNull Content text, int index);
+
+    /**
+     * Whether this provider currently holds bracket data matching the revision of {@code text}.
+     */
+    default boolean isReadyFor(@NonNull Content text) {
+        return true;
+    }
+
+    /**
+     * Emit colorized brackets overlapping lines {@code [startLine, endLine]} (inclusive).
+     */
+    default void forEachColorizedBracket(
+            @NonNull Content text,
+            int startLine,
+            int endLine,
+            @NonNull BracketConsumer consumer
+    ) {
+    }
+
+    @FunctionalInterface
+    interface BracketConsumer {
+        void accept(int startLine, int startColumn, int endLine, int endColumn, int level);
+    }
 
 }

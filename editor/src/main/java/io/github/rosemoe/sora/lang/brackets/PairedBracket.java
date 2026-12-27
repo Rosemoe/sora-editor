@@ -31,6 +31,7 @@ package io.github.rosemoe.sora.lang.brackets;
 public class PairedBracket {
 
     public final int leftIndex, leftLength, rightIndex, rightLength;
+    public final int level;
 
     /**
      * Currently length is always 1.
@@ -38,7 +39,7 @@ public class PairedBracket {
      * @see #PairedBracket(int, int, int, int)
      */
     public PairedBracket(int leftIndex, int rightIndex) {
-        this(leftIndex, 1, rightIndex, 1);
+        this(leftIndex, 1, rightIndex, 1, -1);
     }
 
     /**
@@ -48,9 +49,14 @@ public class PairedBracket {
      * @param rightLength Text length of right bracket
      */
     public PairedBracket(int leftIndex, int leftLength, int rightIndex, int rightLength) {
+        this(leftIndex, leftLength, rightIndex, rightLength, -1);
+    }
+
+    public PairedBracket(int leftIndex, int leftLength, int rightIndex, int rightLength, int level) {
         this.leftIndex = leftIndex;
         this.leftLength = leftLength;
         this.rightIndex = rightIndex;
         this.rightLength = rightLength;
+        this.level = level;
     }
 }
