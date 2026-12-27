@@ -30,6 +30,7 @@ import io.github.rosemoe.sora.lang.brackets.BracketsProvider;
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer;
 import io.github.rosemoe.sora.lang.styling.Styles;
 import io.github.rosemoe.sora.lang.styling.inlayHint.InlayHintsContainer;
+import io.github.rosemoe.sora.lang.styling.patching.StylePatchesContainer;
 
 /**
  * A {@link StyleReceiver} receives spans and other styles from analyzers.
@@ -87,6 +88,9 @@ public interface StyleReceiver {
      * The implementation of this method should make sure that concurrent invocations to it are safe.
      */
     void setInlayHints(@NonNull AnalyzeManager sourceManager, @Nullable InlayHintsContainer inlayHints);
+
+    default void setStylePatches(@NonNull AnalyzeManager sourceManager, @Nullable StylePatchesContainer stylePatches) {
+    }
 
     /**
      * Set new provider for brackets highlighting

@@ -38,6 +38,7 @@ import io.github.rosemoe.sora.lsp.events.highlight.documentHighlight
 import io.github.rosemoe.sora.lsp.events.hover.hover
 import io.github.rosemoe.sora.lsp.events.signature.signatureHelp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.eclipse.lsp4j.DocumentDiagnosticReport
 
@@ -46,14 +47,30 @@ private const val DIAGNOSTIC_QUERY_SOURCE = "sora.lsp.query"
 
 class LspEditorContentChangeEvent(private val editor: LspEditor) :
     EventReceiver<ContentChangeEvent> {
+    @Volatile
+    private var changeJob: Job? = null
+
+    internal suspend fun awaitChanges() {
+        do {
+            val pending = changeJob
+            pending?.join()
+        } while (pending !== changeJob)
+    }
+
     override fun onReceive(event: ContentChangeEvent, unsubscribe: Unsubscribe) {
         if (!editor.isConnected) {
             return
         }
 
-        editor.coroutineScope.launch(Dispatchers.IO) {
-            // send to server
+        val previous = changeJob
+        val change = editor.coroutineScope.launch(Dispatchers.IO) {
+            previous?.join()
             editor.eventManager.emitAsync(EventType.documentChange, event)
+        }
+        changeJob = change
+
+        editor.coroutineScope.launch(Dispatchers.IO) {
+            change.join()
 
             if (editor.hitReTrigger(event.changedText)) {
                 editor.showSignatureHelp(null)

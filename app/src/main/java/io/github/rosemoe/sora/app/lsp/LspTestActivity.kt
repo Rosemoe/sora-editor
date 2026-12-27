@@ -51,6 +51,7 @@ import io.github.rosemoe.sora.lsp.editor.LspEditor
 import io.github.rosemoe.sora.lsp.editor.LspEditorEventListener
 import io.github.rosemoe.sora.lsp.editor.LspEditorStatus
 import io.github.rosemoe.sora.lsp.editor.LspProject
+import io.github.rosemoe.sora.lsp.editor.semantic.TextMateSemanticTokenStyleProvider
 import io.github.rosemoe.sora.lsp.editor.text.MarkdownCodeHighlighterRegistry
 import io.github.rosemoe.sora.lsp.editor.text.withEditorHighlighter
 import io.github.rosemoe.sora.lsp.events.EventType
@@ -183,6 +184,7 @@ class LspTestActivity : BaseEditorActivity() {
             lspEditor = lspProject.createEditor("$projectPath/sample.lua")
             val wrapperLanguage = createTextMateLanguage()
             lspEditor.wrapperLanguage = wrapperLanguage
+            lspEditor.semanticTokenStyleProvider = TextMateSemanticTokenStyleProvider(ThemeRegistry.getInstance())
             lspEditor.editor = editor
             lspEditor.isEnableInlayHint = true
             LspEditorTextActionWindow(lspEditor).setOnMoreButtonClickListener { window, lspEditor ->

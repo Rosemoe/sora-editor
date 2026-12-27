@@ -63,6 +63,10 @@ import org.eclipse.lsp4j.PublishDiagnosticsCapabilities
 import org.eclipse.lsp4j.RangeFormattingCapabilities
 import org.eclipse.lsp4j.ReferencesCapabilities
 import org.eclipse.lsp4j.RenameCapabilities
+import org.eclipse.lsp4j.SemanticTokensCapabilities
+import org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequests
+import org.eclipse.lsp4j.SemanticTokensClientCapabilitiesRequestsFull
+import org.eclipse.lsp4j.SemanticTokensWorkspaceCapabilities
 import org.eclipse.lsp4j.ServerCapabilities
 import org.eclipse.lsp4j.SignatureHelpCapabilities
 import org.eclipse.lsp4j.SignatureInformationCapabilities
@@ -336,6 +340,7 @@ class LanguageServerWrapper(
         }
 
         val workspaceClientCapabilities = WorkspaceClientCapabilities().apply {
+            semanticTokens = SemanticTokensWorkspaceCapabilities(true)
             applyEdit = true
             didChangeWatchedFiles = DidChangeWatchedFilesCapabilities()
             executeCommand = ExecuteCommandCapabilities()
@@ -364,6 +369,27 @@ class LanguageServerWrapper(
             documentHighlight = DocumentHighlightCapabilities()
             colorProvider = ColorProviderCapabilities()
             inlayHint = InlayHintCapabilities()
+            semanticTokens = SemanticTokensCapabilities().apply {
+                dynamicRegistration = false
+                requests = SemanticTokensClientCapabilitiesRequests(
+                    SemanticTokensClientCapabilitiesRequestsFull(true), true
+                )
+                tokenTypes = listOf(
+                    "namespace", "type", "class", "enum", "interface", "struct",
+                    "typeParameter", "parameter", "variable", "property", "enumMember", "event",
+                    "function", "method", "macro", "keyword", "modifier", "comment", "string",
+                    "number", "regexp", "operator", "decorator"
+                )
+                tokenModifiers = listOf(
+                    "declaration", "definition", "readonly", "static",
+                    "deprecated", "abstract", "async", "modification", "documentation", "defaultLibrary"
+                )
+                formats = listOf("relative")
+                overlappingTokenSupport = true
+                multilineTokenSupport = true
+                augmentsSyntaxTokens = true
+                serverCancelSupport = false
+            }
             formatting = FormattingCapabilities()
             hover = HoverCapabilities(markupKinds, true)
             onTypeFormatting = OnTypeFormattingCapabilities()
