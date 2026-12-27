@@ -124,6 +124,7 @@ public class EditorRenderer {
     private final SparseArray<Directions> preloadedDirections = new SparseArray<>();
     private final CodeEditor editor;
     private final List<DiagnosticRegion> collectedDiagnostics = new ArrayList<>();
+    private final DiagnosticIndicatorMerger diagnosticMerger = new DiagnosticIndicatorMerger();
     protected List<CodeBlock> lastStuckLines;
     Paint.FontMetricsInt metricsText;
     @Nullable
@@ -1731,23 +1732,31 @@ public class EditorRenderer {
             var lastLine = Math.min(text.getLineCount() - 1, editor.getLastVisibleLine() + 1);
             var lastIndex = text.getCharIndex(lastLine, 0) + text.getColumnCount(lastLine);
             diagnosticsContainer.queryInRegion(collectedDiagnostics, firstIndex, lastIndex);
-            if (collectedDiagnostics.isEmpty()) {
+            // Draw only one indicator where diagnostics overlap, with the highest severity
+            diagnosticMerger.merge(collectedDiagnostics);
+            collectedDiagnostics.clear();
+            if (diagnosticMerger.size() == 0) {
                 return;
             }
             var start = new CharPosition();
             var end = new CharPosition();
             var indexer = cursor.getIndexer();
-            for (var region : collectedDiagnostics) {
-                var startIndex = Math.max(firstIndex, region.startIndex);
-                var endIndex = Math.min(lastIndex, region.endIndex);
+            for (int regionIndex = 0; regionIndex < diagnosticMerger.size(); regionIndex++) {
+                var severity = diagnosticMerger.getSeverity(regionIndex);
+                var startIndex = Math.max(firstIndex, diagnosticMerger.getStart(regionIndex));
+                var endIndex = Math.min(lastIndex, diagnosticMerger.getEnd(regionIndex));
+                if (startIndex > endIndex) {
+                    // A merged part can lie outside of the visible text
+                    continue;
+                }
                 indexer.getCharPosition(startIndex, start);
                 indexer.getCharPosition(endIndex, end);
                 var startRow = editor.getLayout().getRowIndexForPosition(startIndex);
                 var endRow = editor.getLayout().getRowIndexForPosition(endIndex);
                 // Setup color
-                var colorId = (region.severity >= 0 && region.severity <= 3) ? sDiagnosticsColorMapping[region.severity] : 0;
+                var colorId = (severity >= 0 && severity < sDiagnosticsColorMapping.length) ? sDiagnosticsColorMapping[severity] : 0;
                 if (colorId == 0) {
-                    break;
+                    continue;
                 }
                 paintOther.setColor(editor.getColorScheme().getColor(colorId));
                 int visStartRow = Math.max(firstVisRow, startRow);
@@ -1757,6 +1766,11 @@ public class EditorRenderer {
                     var tr = createTextRow(i);
                     int startColumn = i == startRow ? start.column : row.startColumn;
                     int endColumn = i == endRow ? end.column : row.endColumn;
+                    if (i == endRow && i != startRow && endColumn == row.startColumn) {
+                        // The region ends where this row starts, so it covers nothing here. Drawing
+                        // the placeholder below would overlap the indicator of the next region
+                        continue;
+                    }
                     float finalOffset;
                     if (editor.isWordwrap() && !row.isLeadingRow && (editor.getNonPrintablePaintingFlags() & CodeEditor.FLAG_DRAW_SOFT_WRAP) != 0) {
                         finalOffset = offset + row.renderTranslateX + getMiniGraphWidth();
@@ -1780,6 +1794,7 @@ public class EditorRenderer {
             }
         }
         collectedDiagnostics.clear();
+        diagnosticMerger.clear();
     }
 
     /**
