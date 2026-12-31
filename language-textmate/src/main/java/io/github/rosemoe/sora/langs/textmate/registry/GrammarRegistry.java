@@ -27,7 +27,7 @@ import android.util.Pair;
 
 import androidx.annotation.Nullable;
 
-import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
+import io.github.rosemoe.sora.langs.configuration.model.LanguageConfiguration;
 
 import java.io.InputStreamReader;
 import java.io.Reader;

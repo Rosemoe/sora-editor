@@ -30,7 +30,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.WorkerThread;
 
 import dev.textmate.grammar.Grammar;
-import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
+import io.github.rosemoe.sora.langs.configuration.model.LanguageConfiguration;
 import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource;
 
 import io.github.rosemoe.sora.lang.EmptyLanguage;
