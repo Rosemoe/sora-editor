@@ -39,7 +39,7 @@ import static org.junit.Assert.*;
  */
 public class SpanSelectionLogicTest {
 
-    // Mirrors org.eclipse.tm4e.core.internal.theme.FontStyle constants
+    // Mirrors dev.textmate.theme.FontStyle constants
     private static final int FONT_STYLE_NONE          = 0;
     private static final int FONT_STYLE_ITALIC        = 1;
     private static final int FONT_STYLE_BOLD          = 2;

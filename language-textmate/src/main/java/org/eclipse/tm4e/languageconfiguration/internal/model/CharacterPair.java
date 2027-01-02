@@ -13,7 +13,7 @@ package org.eclipse.tm4e.languageconfiguration.internal.model;
 
 import androidx.annotation.NonNull;
 
-import org.eclipse.tm4e.core.internal.utils.StringUtils;
+import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
 
 import java.util.Objects;
 

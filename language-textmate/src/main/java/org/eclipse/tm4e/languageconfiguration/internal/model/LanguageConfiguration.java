@@ -12,8 +12,8 @@
  */
 package org.eclipse.tm4e.languageconfiguration.internal.model;
 
-import static org.eclipse.tm4e.core.internal.utils.NullSafetyHelper.castNullable;
-import static org.eclipse.tm4e.core.internal.utils.NullSafetyHelper.lazyNonNull;
+import static org.eclipse.tm4e.languageconfiguration.internal.utils.NullSafetyHelper.castNullable;
+import static org.eclipse.tm4e.languageconfiguration.internal.utils.NullSafetyHelper.lazyNonNull;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonDeserializer;

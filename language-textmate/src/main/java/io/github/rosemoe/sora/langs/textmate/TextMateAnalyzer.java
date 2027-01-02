@@ -1,7 +1,7 @@
 /*
  *    sora-editor - the awesome code editor for Android
  *    https://github.com/Rosemoe/sora-editor
- *    Copyright (C) 2020-2024  Rosemoe
+ *    Copyright (C) 2020-2026  Rosemoe
  *
  *     This library is free software; you can redistribute it and/or
  *     modify it under the terms of the GNU Lesser General Public
@@ -24,28 +24,24 @@
 package io.github.rosemoe.sora.langs.textmate;
 
 import android.annotation.SuppressLint;
-import android.graphics.Color;
 import android.os.Bundle;
 
 import androidx.annotation.NonNull;
 
-import org.eclipse.tm4e.core.grammar.IGrammar;
-import org.eclipse.tm4e.core.internal.grammar.tokenattrs.EncodedTokenAttributes;
-import org.eclipse.tm4e.core.internal.grammar.tokenattrs.StandardTokenType;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigResult;
-import org.eclipse.tm4e.core.internal.oniguruma.Oniguruma;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigRegExp;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigString;
-import org.eclipse.tm4e.core.internal.theme.FontStyle;
-import org.eclipse.tm4e.core.internal.theme.Theme;
 import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+import dev.textmate.grammar.EncodedTokenAttributes;
+import dev.textmate.grammar.Grammar;
+import dev.textmate.grammar.StandardTokenType;
+import dev.textmate.grammar.TokenMetadataConfig;
+import dev.textmate.regex.MatchResult;
+import dev.textmate.regex.OnigScanner;
+import dev.textmate.theme.FontStyle;
 import io.github.rosemoe.sora.lang.analysis.AsyncIncrementalAnalyzeManager;
 import io.github.rosemoe.sora.lang.brackets.BracketsProvider;
 import io.github.rosemoe.sora.lang.brackets.OnlineBracketsMatcher;
@@ -56,9 +52,11 @@ import io.github.rosemoe.sora.lang.styling.SpanFactory;
 import io.github.rosemoe.sora.lang.styling.TextStyle;
 import io.github.rosemoe.sora.langs.textmate.folding.FoldingHelper;
 import io.github.rosemoe.sora.langs.textmate.folding.IndentRange;
+import io.github.rosemoe.sora.langs.textmate.onig.TextMateOnigLib;
+import io.github.rosemoe.sora.langs.textmate.registry.GrammarRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
-import io.github.rosemoe.sora.langs.textmate.utils.StringUtils;
+import io.github.rosemoe.sora.langs.textmate.utils.ColorUtils;
 import io.github.rosemoe.sora.text.Content;
 import io.github.rosemoe.sora.text.ContentLine;
 import io.github.rosemoe.sora.text.ContentReference;
@@ -67,31 +65,26 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme;
 
 public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Span> implements FoldingHelper, ThemeRegistry.ThemeChangeListener {
 
-    private final IGrammar grammar;
-    private Theme theme;
+    private final Grammar grammar;
+    private volatile TokenMetadataConfig metadataConfig;
     private final TextMateLanguage language;
     private final LanguageConfiguration configuration;
 
-    //private final GrammarRegistry grammarRegistry;
-
     private final ThemeRegistry themeRegistry;
 
-    private OnigRegExp cachedRegExp;
+    private OnigScanner foldingScanner;
     private boolean foldingOffside;
     private BracketsProvider bracketsProvider;
     final IdentifierAutoComplete.SyncIdentifiers syncIdentifiers = new IdentifierAutoComplete.SyncIdentifiers();
 
 
-    public TextMateAnalyzer(TextMateLanguage language, IGrammar grammar, LanguageConfiguration languageConfiguration,/* GrammarRegistry grammarRegistry,*/ ThemeRegistry themeRegistry) {
+    public TextMateAnalyzer(TextMateLanguage language, Grammar grammar, LanguageConfiguration languageConfiguration, GrammarRegistry grammarRegistry, ThemeRegistry themeRegistry) {
         this.language = language;
-
-        this.theme = themeRegistry.getCurrentThemeModel().getTheme();
-
         this.grammar = grammar;
-
-        //this.grammarRegistry = grammarRegistry;
-
         this.themeRegistry = themeRegistry;
+
+        var currentTheme = themeRegistry.getCurrentThemeModel().getTheme();
+        this.metadataConfig = grammarRegistry.createTokenMetadataConfig(grammar.getScopeName()).withTheme(currentTheme);
 
         if (!themeRegistry.hasListener(this)) {
             themeRegistry.addListener(this);
@@ -133,7 +126,9 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
         var markers = configuration.getFolding();
         if (markers == null) return;
         foldingOffside = markers.offSide;
-        cachedRegExp = Oniguruma.newRegex("(" + markers.markersStart + ")|(?:" + markers.markersEnd + ")");
+        foldingScanner = TextMateOnigLib.getInstance().createOnigScanner(Collections.singletonList(
+                "(" + markers.markersStart + ")|(?:" + markers.markersEnd + ")"
+        ));
     }
 
     @Override
@@ -158,7 +153,7 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
     }
 
     @Override
-    public OnigResult getResultFor(int line) {
+    public MatchResult getResultFor(int line) {
         return getState(line).state.foldingCache;
     }
 
@@ -173,11 +168,11 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
     }
 
     public void analyzeCodeBlocks(Content model, ArrayList<CodeBlock> blocks, CodeBlockAnalyzeDelegate delegate) {
-        if (cachedRegExp == null) {
+        if (foldingScanner == null) {
             return;
         }
         try {
-            var foldingRegions = IndentRange.computeRanges(model, language.getTabSize(), foldingOffside, this, cachedRegExp, delegate);
+            var foldingRegions = IndentRange.computeRanges(model, language.getTabSize(), foldingOffside, this, delegate);
             blocks.ensureCapacity(foldingRegions.length());
             for (int i = 0; i < foldingRegions.length() && delegate.isNotCancelled(); i++) {
                 int startLine = foldingRegions.getStartLineNumber(i);
@@ -207,26 +202,29 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
     @Override
     @SuppressLint("NewApi")
     public synchronized LineTokenizeResult<MyState, Span> tokenizeLine(CharSequence lineC, MyState state, int lineIndex) {
-        String line = (lineC instanceof ContentLine) ? ((ContentLine) lineC).toStringWithNewline() : lineC.toString();
+        // kotlin-textmate appends the newline itself and uses UTF-16 offsets.
+        String line = lineC.toString();
         var tokens = new ArrayList<Span>();
-        var surrogate = StringUtils.checkSurrogate(line);
-        var lineTokens = grammar.tokenizeLine2(line, state == null ? null : state.tokenizeState, Duration.ofSeconds(2));
-        int tokensLength = lineTokens.getTokens().length / 2;
+        var config = metadataConfig;
+        var theme = config.getTheme();
+        var lineTokens = grammar.tokenizeLine2(line, state == null ? null : state.tokenizeState, config, 2000L);
+        final int[] binaryTokens = lineTokens.getTokens();
+        int tokensLength = binaryTokens.length / 2;
         var identifiers = language.collectIdentifiers ? new ArrayList<String>() : null;
+        final int defaultBackgroundId = theme.getDefaultBackgroundId();
         for (int i = 0; i < tokensLength; i++) {
-            int startIndex = StringUtils.convertUnicodeOffsetToUtf16(line, lineTokens.getTokens()[2 * i], surrogate);
+            int startIndex = binaryTokens[2 * i];
             if (i == 0 && startIndex != 0) {
                 tokens.add(SpanFactory.obtainNoExt(0, EditorColorScheme.TEXT_NORMAL));
             }
-            int metadata = lineTokens.getTokens()[2 * i + 1];
+            int metadata = binaryTokens[2 * i + 1];
             int foreground = EncodedTokenAttributes.getForeground(metadata);
             int background = EncodedTokenAttributes.getBackground(metadata);
-            int fontStyle = EncodedTokenAttributes.getFontStyle(metadata);
             var tokenType = EncodedTokenAttributes.getTokenType(metadata);
             if (language.collectIdentifiers) {
-                if (tokenType == StandardTokenType.Other) {
-                    var end = i + 1 == tokensLength ? lineC.length() : StringUtils.convertUnicodeOffsetToUtf16(line, lineTokens.getTokens()[2 * (i + 1)], surrogate);
-                    if (end > startIndex && MyCharacter.isJavaIdentifierStart(line.charAt(startIndex))) {
+                if (tokenType == StandardTokenType.OTHER) {
+                    var end = i + 1 == tokensLength ? lineC.length() : binaryTokens[2 * (i + 1)];
+                    if (end > startIndex && startIndex >= 0 && end <= line.length() && MyCharacter.isJavaIdentifierStart(line.charAt(startIndex))) {
                         var flag = true;
                         for (int j = startIndex + 1; j < end; j++) {
                             if (!MyCharacter.isJavaIdentifierPart(line.charAt(j))) {
@@ -241,24 +239,42 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
                 }
             }
 
-            int backgroundColorId = theme.getDefaults().backgroundId == background ? 0 : background + 255;
-            boolean needUnderline = (fontStyle & FontStyle.Underline) != 0;
+            int backgroundColorId = defaultBackgroundId == background ? 0 : background + 255;
+            boolean needUnderline = EncodedTokenAttributes.hasFontStyle(metadata, FontStyle.UNDERLINE);
+            boolean bold = EncodedTokenAttributes.hasFontStyle(metadata, FontStyle.BOLD);
+            boolean italic = EncodedTokenAttributes.hasFontStyle(metadata, FontStyle.ITALIC);
             Span span = needUnderline
-                    ? SpanFactory.obtain(startIndex, TextStyle.makeStyle(foreground + 255, backgroundColorId, (fontStyle & FontStyle.Bold) != 0, (fontStyle & FontStyle.Italic) != 0, false))
-                    : SpanFactory.obtainNoExt(startIndex, TextStyle.makeStyle(foreground + 255, backgroundColorId, (fontStyle & FontStyle.Bold) != 0, (fontStyle & FontStyle.Italic) != 0, false));
+                    ? SpanFactory.obtain(startIndex, TextStyle.makeStyle(foreground + 255, backgroundColorId, bold, italic, false))
+                    : SpanFactory.obtainNoExt(startIndex, TextStyle.makeStyle(foreground + 255, backgroundColorId, bold, italic, false));
 
-            span.setExtra(tokenType);
+            span.setExtra(tokenType.ordinal());
 
             if (needUnderline) {
                 String color = theme.getColor(foreground);
                 if (color != null && !"@default".equals(color)) {
-                    span.setUnderlineColor(Color.parseColor(color));
+                    span.setUnderlineColor(ColorUtils.parseRGBAToARGB(color));
                 }
             }
 
             tokens.add(span);
         }
-        return new LineTokenizeResult<>(new MyState(lineTokens.getRuleStack(), cachedRegExp == null ? null : cachedRegExp.search(OnigString.of(line), 0), IndentRange.computeIndentLevel(lineC, line.length() - 1, language.getTabSize()), identifiers), null, tokens);
+        MatchResult foldingResult = null;
+        if (foldingScanner != null) {
+            String lineWithNewline = (lineC instanceof ContentLine) ? ((ContentLine) lineC).toStringWithNewline() : line + "\n";
+            foldingResult = foldingScanner.findNextMatchSync(
+                    TextMateOnigLib.getInstance().createOnigString(lineWithNewline), 0
+            );
+        }
+        return new LineTokenizeResult<>(
+                new MyState(
+                        lineTokens.getRuleStack(),
+                        foldingResult,
+                        IndentRange.computeIndentLevel(lineC, lineC.length(), language.getTabSize()),
+                        identifiers
+                ),
+                null,
+                tokens
+        );
     }
 
     @Override
@@ -300,6 +316,9 @@ public class TextMateAnalyzer extends AsyncIncrementalAnalyzeManager<MyState, Sp
 
     @Override
     public void onChangeTheme(ThemeModel newTheme) {
-        this.theme = newTheme.getTheme();
+        synchronized (this) {
+            this.metadataConfig = this.metadataConfig.withTheme(newTheme.getTheme());
+        }
+        rerun();
     }
 }

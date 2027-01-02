@@ -27,13 +27,12 @@ import android.graphics.Color;
 
 import androidx.annotation.NonNull;
 
-import org.eclipse.tm4e.core.internal.theme.Theme;
-import org.eclipse.tm4e.core.internal.theme.raw.IRawTheme;
-import org.eclipse.tm4e.core.internal.theme.raw.RawTheme;
-import org.eclipse.tm4e.core.registry.IThemeSource;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 
-import java.util.List;
+import dev.textmate.theme.Theme;
 
+import io.github.rosemoe.sora.langs.textmate.registry.IThemeSource;
 import io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry;
 import io.github.rosemoe.sora.langs.textmate.registry.model.ThemeModel;
 import io.github.rosemoe.sora.langs.textmate.utils.ColorUtils;
@@ -44,7 +43,7 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
 
     private Theme theme;
 
-    private IRawTheme rawTheme;
+    private JsonObject rawTheme;
 
     @Deprecated
     private IThemeSource themeSource;
@@ -106,114 +105,124 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
         if (rawTheme == null) {
             return;
         }
-        var settings = rawTheme.getSettings();
+        JsonElement settings = rawTheme.get("settings");
 
-        RawTheme rawSubTheme;
-        if (settings == null) {
-            rawSubTheme = ((RawTheme) ((RawTheme) rawTheme).get("colors"));
-            if (rawSubTheme != null)
-                applyVSCTheme(rawSubTheme);
-        } else {
-            rawSubTheme = (RawTheme) ((List<?>) settings).get(0);
-            if (rawSubTheme != null)
-                rawSubTheme = (RawTheme) rawSubTheme.getSetting();
-            if (rawSubTheme != null)
-                applyTMTheme(rawSubTheme);
+        if (settings == null || settings.isJsonNull()) {
+            JsonElement colors = rawTheme.get("colors");
+            if (colors != null && colors.isJsonObject()) {
+                applyVSCTheme(colors.getAsJsonObject());
+            }
+        } else if (settings.isJsonArray() && settings.getAsJsonArray().size() > 0) {
+            JsonElement first = settings.getAsJsonArray().get(0);
+            if (first != null && first.isJsonObject()) {
+                JsonElement innerSettings = first.getAsJsonObject().get("settings");
+                if (innerSettings != null && innerSettings.isJsonObject()) {
+                    applyTMTheme(innerSettings.getAsJsonObject());
+                }
+            }
         }
     }
 
+    private static String getString(JsonObject object, String key) {
+        JsonElement element = object.get(key);
+        if (element == null || element.isJsonNull() || !element.isJsonPrimitive()) {
+            return null;
+        }
+        return element.getAsString();
+    }
 
-    private void applyVSCTheme(RawTheme RawTheme) {
+
+    private void applyVSCTheme(JsonObject themeJson) {
         setColor(LINE_DIVIDER, Color.TRANSPARENT);
 
-        String caret = (String) RawTheme.get("editorCursor.foreground");
+        String caret = getString(themeJson, "editorCursor.foreground");
         if (caret != null) {
             setColor(SELECTION_INSERT, ColorUtils.parseRGBAToARGB(caret));
         }
 
-        String selection = (String) RawTheme.get("editor.selectionBackground");
+        String selection = getString(themeJson, "editor.selectionBackground");
         if (selection != null) {
             setColor(SELECTED_TEXT_BACKGROUND, ColorUtils.parseRGBAToARGB(selection));
         }
 
-        String invisibles = (String) RawTheme.get("editorWhitespace.foreground");
+        String invisibles = getString(themeJson, "editorWhitespace.foreground");
         if (invisibles != null) {
             setColor(NON_PRINTABLE_CHAR, ColorUtils.parseRGBAToARGB(invisibles));
         }
 
-        String lineHighlight = (String) RawTheme.get("editor.lineHighlightBackground");
+        String lineHighlight = getString(themeJson, "editor.lineHighlightBackground");
         if (lineHighlight != null) {
             setColor(CURRENT_LINE, ColorUtils.parseRGBAToARGB(lineHighlight));
         }
 
-        String background = (String) RawTheme.get("editor.background");
+        String background = getString(themeJson, "editor.background");
         if (background != null) {
             setColor(WHOLE_BACKGROUND, ColorUtils.parseRGBAToARGB(background));
             setColor(LINE_NUMBER_BACKGROUND, ColorUtils.parseRGBAToARGB(background));
         }
 
-        String lineHighlightBackground = (String) RawTheme.get("editorLineNumber.foreground");
+        String lineHighlightBackground = getString(themeJson, "editorLineNumber.foreground");
         if (lineHighlightBackground != null) {
             setColor(LINE_NUMBER, ColorUtils.parseRGBAToARGB(lineHighlightBackground));
         }
 
-        String lineHighlightActiveForeground = (String) RawTheme.get("editorLineNumber.activeForeground");
+        String lineHighlightActiveForeground = getString(themeJson, "editorLineNumber.activeForeground");
         if (lineHighlightActiveForeground != null) {
             setColor(LINE_NUMBER_CURRENT, ColorUtils.parseRGBAToARGB(lineHighlightActiveForeground));
         }
 
-        String foreground = (String) RawTheme.get("editor.foreground");
+        String foreground = getString(themeJson, "editor.foreground");
         if (foreground != null) {
             setColor(TEXT_NORMAL, ColorUtils.parseRGBAToARGB(foreground));
         }
 
         String highlightedDelimitersForeground =
-                (String) RawTheme.get("highlightedDelimitersForeground");
+                getString(themeJson, "highlightedDelimitersForeground");
         if (highlightedDelimitersForeground != null) {
             setColor(HIGHLIGHTED_DELIMITERS_FOREGROUND, ColorUtils.parseRGBAToARGB(highlightedDelimitersForeground));
         }
 
-        String tooltipBackground = (String) RawTheme.get("tooltipBackground");
+        String tooltipBackground = getString(themeJson, "tooltipBackground");
         if (tooltipBackground != null) {
             setColor(DIAGNOSTIC_TOOLTIP_BACKGROUND, ColorUtils.parseRGBAToARGB(tooltipBackground));
         }
 
-        String tooltipBriefMessageColor = (String) RawTheme.get("tooltipBriefMessageColor");
+        String tooltipBriefMessageColor = getString(themeJson, "tooltipBriefMessageColor");
         if (tooltipBriefMessageColor != null) {
             setColor(DIAGNOSTIC_TOOLTIP_BRIEF_MSG, ColorUtils.parseRGBAToARGB(tooltipBriefMessageColor));
         }
 
-        String tooltipDetailedMessageColor = (String) RawTheme.get("tooltipDetailedMessageColor");
+        String tooltipDetailedMessageColor = getString(themeJson, "tooltipDetailedMessageColor");
         if (tooltipDetailedMessageColor != null) {
             setColor(DIAGNOSTIC_TOOLTIP_DETAILED_MSG, ColorUtils.parseRGBAToARGB(tooltipDetailedMessageColor));
         }
 
-        String tooltipActionColor = (String) RawTheme.get("tooltipActionColor");
+        String tooltipActionColor = getString(themeJson, "tooltipActionColor");
         if (tooltipActionColor != null) {
             setColor(DIAGNOSTIC_TOOLTIP_ACTION, ColorUtils.parseRGBAToARGB(tooltipActionColor));
         }
 
-        String suggestHighlightForeground = (String) RawTheme.get("editorSuggestWidget.highlightForeground");
+        String suggestHighlightForeground = getString(themeJson, "editorSuggestWidget.highlightForeground");
         if (suggestHighlightForeground != null) {
             setColor(COMPLETION_WND_TEXT_MATCHED, ColorUtils.parseRGBAToARGB(suggestHighlightForeground));
         }
 
-        String suggestBackground = (String) RawTheme.get("editorSuggestWidget.background");
+        String suggestBackground = getString(themeJson, "editorSuggestWidget.background");
         if (suggestBackground != null) {
             setColor(COMPLETION_WND_BACKGROUND, ColorUtils.parseRGBAToARGB(suggestBackground));
         }
 
-        String suggestForeground = (String) RawTheme.get("editorSuggestWidget.foreground");
+        String suggestForeground = getString(themeJson, "editorSuggestWidget.foreground");
         if (suggestForeground != null) {
             setColor(COMPLETION_WND_TEXT_PRIMARY, ColorUtils.parseRGBAToARGB(suggestForeground));
         }
 
-        String suggestSelectedBackground = (String) RawTheme.get("editorSuggestWidget.selectedBackground");
+        String suggestSelectedBackground = getString(themeJson, "editorSuggestWidget.selectedBackground");
         if (suggestSelectedBackground != null) {
             setColor(COMPLETION_WND_ITEM_CURRENT, ColorUtils.parseRGBAToARGB(suggestSelectedBackground));
         }
 
-        String editorIndentGuideBackground = (String) RawTheme.get("editorIndentGuide.background");
+        String editorIndentGuideBackground = getString(themeJson, "editorIndentGuide.background");
         int blockLineColor = ((getColor(WHOLE_BACKGROUND) + getColor(TEXT_NORMAL)) / 2) & 0x00FFFFFF | 0x88000000;
         int blockLineColorCur = (blockLineColor) | 0xFF000000;
 
@@ -223,7 +232,7 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
             setColor(BLOCK_LINE, blockLineColor);
         }
 
-        String editorIndentGuideActiveBackground = (String) RawTheme.get("editorIndentGuide.activeBackground");
+        String editorIndentGuideActiveBackground = getString(themeJson, "editorIndentGuide.activeBackground");
 
         if (editorIndentGuideActiveBackground != null) {
             setColor(BLOCK_LINE_CURRENT, ColorUtils.parseRGBAToARGB(editorIndentGuideActiveBackground));
@@ -231,17 +240,17 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
             setColor(BLOCK_LINE_CURRENT, blockLineColorCur);
         }
 
-        String wordHighlightStrongBackground = (String) RawTheme.get("editor.wordHighlightStrongBackground");
+        String wordHighlightStrongBackground = getString(themeJson, "editor.wordHighlightStrongBackground");
         if (wordHighlightStrongBackground != null) {
             setColor(TEXT_HIGHLIGHT_STRONG_BACKGROUND, ColorUtils.parseRGBAToARGB(wordHighlightStrongBackground));
         }
 
-        String wordHighlightBackground = (String) RawTheme.get("editor.wordHighlightBackground");
+        String wordHighlightBackground = getString(themeJson, "editor.wordHighlightBackground");
         if (wordHighlightBackground != null) {
             setColor(TEXT_HIGHLIGHT_BACKGROUND, ColorUtils.parseRGBAToARGB(wordHighlightBackground));
         }
 
-        String findMatchBackground = (String) RawTheme.get("editor.findMatchBackground");
+        String findMatchBackground = getString(themeJson, "editor.findMatchBackground");
         if (findMatchBackground != null) {
             setColor(MATCHED_TEXT_BACKGROUND, ColorUtils.parseRGBAToARGB(findMatchBackground));
         }
@@ -259,52 +268,52 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
         return false;
     }
 
-    private void applyTMTheme(RawTheme RawTheme) {
+    private void applyTMTheme(JsonObject themeJson) {
         setColor(LINE_DIVIDER, Color.TRANSPARENT);
 
-        String caret = (String) RawTheme.get("caret");
+        String caret = getString(themeJson, "caret");
         if (caret != null) {
             setColor(SELECTION_INSERT, ColorUtils.parseRGBAToARGB(caret));
         }
 
-        String selection = (String) RawTheme.get("selection");
+        String selection = getString(themeJson, "selection");
         if (selection != null) {
             setColor(SELECTED_TEXT_BACKGROUND, ColorUtils.parseRGBAToARGB(selection));
         }
 
-        String invisibles = (String) RawTheme.get("invisibles");
+        String invisibles = getString(themeJson, "invisibles");
         if (invisibles != null) {
             setColor(NON_PRINTABLE_CHAR, ColorUtils.parseRGBAToARGB(invisibles));
         }
 
-        String lineHighlight = (String) RawTheme.get("lineHighlight");
+        String lineHighlight = getString(themeJson, "lineHighlight");
         if (lineHighlight != null) {
             setColor(CURRENT_LINE, ColorUtils.parseRGBAToARGB(lineHighlight));
         }
 
-        String background = (String) RawTheme.get("background");
+        String background = getString(themeJson, "background");
         if (background != null) {
             setColor(WHOLE_BACKGROUND, ColorUtils.parseRGBAToARGB(background));
             setColor(LINE_NUMBER_BACKGROUND, ColorUtils.parseRGBAToARGB(background));
         }
 
-        String foreground = (String) RawTheme.get("foreground");
+        String foreground = getString(themeJson, "foreground");
         if (foreground != null) {
             setColor(TEXT_NORMAL, ColorUtils.parseRGBAToARGB(foreground));
         }
 
         String highlightedDelimitersForeground =
-                (String) RawTheme.get("highlightedDelimitersForeground");
+                getString(themeJson, "highlightedDelimitersForeground");
         if (highlightedDelimitersForeground != null) {
             setColor(HIGHLIGHTED_DELIMITERS_FOREGROUND, ColorUtils.parseRGBAToARGB(highlightedDelimitersForeground));
         }
 
-        String completionWindowBackground = (String) RawTheme.get("completionWindowBackground");
+        String completionWindowBackground = getString(themeJson, "completionWindowBackground");
         if (completionWindowBackground != null) {
             setColor(COMPLETION_WND_BACKGROUND, ColorUtils.parseRGBAToARGB(completionWindowBackground));
         }
 
-        String completionWindowBackgroundCurrent = (String) RawTheme.get("completionWindowBackgroundCurrent");
+        String completionWindowBackgroundCurrent = getString(themeJson, "completionWindowBackgroundCurrent");
         if (completionWindowBackgroundCurrent != null) {
             setColor(COMPLETION_WND_ITEM_CURRENT, ColorUtils.parseRGBAToARGB(completionWindowBackgroundCurrent));
         }
@@ -323,12 +332,7 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
             var superColor = super.getColor(type);
             if (superColor == 0) {
                 if (theme != null) {
-                    String color;
-                    try {
-                        color = theme.getColor(type - 255);
-                    } catch (IndexOutOfBoundsException e) {
-                        return super.getColor(TEXT_NORMAL);
-                    }
+                    String color = theme.getColor(type - 255);
                     var newColor = (color != null && !"@default".equalsIgnoreCase(color)) ?
                             ColorUtils.parseRGBAToARGB(color) : super.getColor(TEXT_NORMAL);
                     super.colors.put(type, newColor);
@@ -361,7 +365,7 @@ public class TextMateColorScheme extends EditorColorScheme implements ThemeRegis
     }
 
     @Deprecated
-    public IRawTheme getRawTheme() {
+    public JsonObject getRawTheme() {
         return rawTheme;
     }
 

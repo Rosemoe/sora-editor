@@ -1,7 +1,7 @@
 /*
  *    sora-editor - the awesome code editor for Android
  *    https://github.com/Rosemoe/sora-editor
- *    Copyright (C) 2020-2024  Rosemoe
+ *    Copyright (C) 2020-2026  Rosemoe
  *
  *     This library is free software; you can redistribute it and/or
  *     modify it under the terms of the GNU Lesser General Public
@@ -23,22 +23,22 @@
  */
 package io.github.rosemoe.sora.langs.textmate;
 
-import org.eclipse.tm4e.core.grammar.IStateStack;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigResult;
-
 import java.util.List;
+
+import dev.textmate.grammar.tokenize.StateStack;
+import dev.textmate.regex.MatchResult;
 
 public class MyState {
 
-    public MyState(IStateStack tokenizeState, OnigResult foldingCache, int indent, List<String> identifiers) {
+    public MyState(StateStack tokenizeState, MatchResult foldingCache, int indent, List<String> identifiers) {
         this.tokenizeState = tokenizeState;
         this.foldingCache = foldingCache;
         this.indent = indent;
         this.identifiers = identifiers;
     }
 
-    public IStateStack tokenizeState;
-    public OnigResult foldingCache;
+    public StateStack tokenizeState;
+    public MatchResult foldingCache;
     public List<String> identifiers;
     public int indent;
 

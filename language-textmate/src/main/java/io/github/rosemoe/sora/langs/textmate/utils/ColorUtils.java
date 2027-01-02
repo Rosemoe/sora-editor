@@ -43,11 +43,12 @@ public class ColorUtils {
      * @param colorString The color string to be parsed. Supported formats are:
      * <ul>
      * <li>Color names (e.g., "red", "blue"), which are passed to Color.parseColor.</li>
+     * <li>3 or 4-digit shorthand hex (#RGB, #RGBA).</li>
      * <li>Standard 6-digit hex (#RRGGBB).</li>
      * <li>Web 8-digit hex (#RRGGBBAA).</li>
      * </ul>
      * @return The 32-bit integer color in ARGB format.
-     * @throws IllegalArgumentException if the hex string length is not 7 or 9 (including '#').
+     * @throws IllegalArgumentException if the hex string length is unsupported.
      */
     public static int parseRGBAToARGB(String colorString) {
         if (colorString.charAt(0) != '#') {
@@ -55,18 +56,26 @@ public class ColorUtils {
             // For non-hex strings (e.g., color names, rgb functions), rely on Android's built-in parser.
             return Color.parseColor(colorString);
         }
+        String hex = colorString.substring(1);
+        if (hex.length() != 3 && hex.length() != 4 && hex.length() != 6 && hex.length() != 8) {
+            throw new IllegalArgumentException("Unknown color");
+        }
+        if (hex.length() == 3 || hex.length() == 4) {
+            var expanded = new StringBuilder(hex.length() * 2);
+            for (int i = 0; i < hex.length(); i++) {
+                expanded.append(hex.charAt(i)).append(hex.charAt(i));
+            }
+            hex = expanded.toString();
+        }
         // Use a long to avoid rollovers on #ffXXXXXX
-        long color = Long.parseLong(colorString.substring(1), 16);
-        if (colorString.length() == 7) {
+        long color = Long.parseLong(hex, 16);
+        if (hex.length() == 6) {
             // Set the alpha value
             color |= 0x00000000ff000000L;
 
             // RGB has no alpha; the format is current;
             return (int) color;
-        } else if (colorString.length() != 9) {
-            throw new IllegalArgumentException("Unknown color");
         }
-
 
         int r = (int) (color >> 24) & 0xFF;
         int g = (int) (color >> 16) & 0xFF;

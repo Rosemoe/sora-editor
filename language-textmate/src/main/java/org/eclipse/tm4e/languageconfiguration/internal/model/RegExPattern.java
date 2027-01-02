@@ -16,10 +16,8 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.tm4e.core.TMException;
-import org.eclipse.tm4e.core.internal.oniguruma.Oniguruma;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigRegExp;
-import org.eclipse.tm4e.core.internal.oniguruma.OnigString;
+
+import io.github.rosemoe.sora.langs.textmate.utils.OnigRegExp;
 
 public abstract class RegExPattern {
 
@@ -50,19 +48,23 @@ public abstract class RegExPattern {
 	private static final class OnigRegExPattern extends RegExPattern {
 		final OnigRegExp regex;
 
-		OnigRegExPattern(final String pattern, final @Nullable String flags) throws PatternSyntaxException {
-			this.regex = Oniguruma.newRegex(pattern, flags != null && flags.contains("i"));
+		OnigRegExPattern(final String pattern, final @Nullable String flags) {
+			this.regex = new OnigRegExp(pattern, flags != null && flags.contains("i"));
 		}
 
 		@Override
 		public boolean matchesFully(final String text) {
-			final var result = regex.search(OnigString.of(text), 0);
-			return result != null && result.count() == 1 && result.lengthAt(0) == text.length();
+			final var result = regex.search(text);
+			if (result == null || result.getCaptureIndices().isEmpty()) {
+				return false;
+			}
+			final var full = result.getCaptureIndices().get(0);
+			return full.getStart() == 0 && full.getEnd() == text.length();
 		}
 
 		@Override
 		public boolean matchesPartially(final String text) {
-			return regex.search(OnigString.of(text), 0) != null;
+			return regex.search(text) != null;
 		}
 
 		@Override
@@ -74,7 +76,7 @@ public abstract class RegExPattern {
 	/**
 	 * @param pattern {@link Pattern} or {@link OnigRegExp} compatible pattern
 	 *
-	 * @throws TMException if pattern parsing fails
+	 * @throws IllegalArgumentException if pattern parsing fails
 	 */
 	public static RegExPattern of(final String pattern) {
 		return of(pattern, null);
@@ -83,7 +85,7 @@ public abstract class RegExPattern {
 	/**
 	 * @param pattern {@link Pattern} or {@link OnigRegExp} compatible pattern
 	 *
-	 * @throws TMException if pattern parsing fails
+	 * @throws IllegalArgumentException if pattern parsing fails
 	 */
 	public static RegExPattern of(final String pattern, final @Nullable String flags) {
 		try {
