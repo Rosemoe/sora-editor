@@ -7,11 +7,22 @@ on [TextMate](https://macromates.com/) rule files.
 
 The core TextMate implementation uses
 [kotlin-textmate](https://github.com/ivan-magda/kotlin-textmate).
-Language configuration support is adapted from
-[tm4e](https://github.com/eclipse-tm4e/tm4e).
+Language configuration support is a Kotlin implementation maintained in this module,
+based on [VS Code](https://github.com/microsoft/vscode)'s language configuration model and behavior.
+See [REFERENCES.md](REFERENCES.md) for the fixed upstream versions and source attribution.
 
 XML property list (PList) and JSON grammars are supported; themes must be JSON. YAML is not supported.
 `IGrammarSource` and `IThemeSource` live in `io.github.rosemoe.sora.langs.textmate.registry`.
+Language configuration classes live in `io.github.rosemoe.sora.langs.configuration`.
+
+### Language configuration behavior notes
+
+- The parser preserves the historical tolerant handling of trailing commas, comment lines,
+  string pattern wrappers (`{ "pattern": "...", "flags": "..." }`) and unknown fields.
+- Indentation rule patterns follow VS Code semantics and are tested as partial matches
+  (`RegExp.test` behavior) rather than requiring the whole line to match.
+- An optional Oniguruma/Joni fallback is registered by `language-textmate` for patterns
+  that the Java regular expression engine cannot compile.
 
 ## Features
 

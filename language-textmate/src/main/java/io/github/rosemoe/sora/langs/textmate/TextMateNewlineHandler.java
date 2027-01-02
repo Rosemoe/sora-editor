@@ -30,12 +30,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 
-import org.eclipse.tm4e.languageconfiguration.internal.model.CompleteEnterAction;
-import org.eclipse.tm4e.languageconfiguration.internal.model.EnterAction;
-import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
-import org.eclipse.tm4e.languageconfiguration.internal.supports.IndentRulesSupport;
-import org.eclipse.tm4e.languageconfiguration.internal.supports.OnEnterSupport;
-import org.eclipse.tm4e.languageconfiguration.internal.utils.TextUtils;
+import io.github.rosemoe.sora.langs.configuration.model.CompleteEnterAction;
+import io.github.rosemoe.sora.langs.configuration.model.EnterAction;
+import io.github.rosemoe.sora.langs.configuration.model.LanguageConfiguration;
+import io.github.rosemoe.sora.langs.configuration.supports.IndentRulesSupport;
+import io.github.rosemoe.sora.langs.configuration.supports.OnEnterSupport;
+import io.github.rosemoe.sora.langs.configuration.utils.TextUtils;
 
 import java.util.Arrays;
 

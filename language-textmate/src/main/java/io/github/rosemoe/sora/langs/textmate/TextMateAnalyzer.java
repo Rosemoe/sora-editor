@@ -28,7 +28,7 @@ import android.os.Bundle;
 
 import androidx.annotation.NonNull;
 
-import org.eclipse.tm4e.languageconfiguration.internal.model.LanguageConfiguration;
+import io.github.rosemoe.sora.langs.configuration.model.LanguageConfiguration;
 
 import java.util.ArrayList;
 import java.util.Collections;

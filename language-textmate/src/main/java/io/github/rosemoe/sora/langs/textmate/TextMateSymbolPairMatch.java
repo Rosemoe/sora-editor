@@ -35,7 +35,7 @@ import io.github.rosemoe.sora.text.ContentLine;
 import io.github.rosemoe.sora.widget.CodeEditor;
 import io.github.rosemoe.sora.widget.SymbolPairMatch;
 
-import org.eclipse.tm4e.languageconfiguration.internal.model.AutoClosingPairConditional;
+import io.github.rosemoe.sora.langs.configuration.model.AutoClosingPairConditional;
 
 public class TextMateSymbolPairMatch extends SymbolPairMatch {
 

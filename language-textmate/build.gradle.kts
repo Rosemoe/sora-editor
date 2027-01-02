@@ -62,6 +62,7 @@ dependencies {
     implementation(libs.jdt.annotation)
 
     testImplementation(libs.junit)
+    testImplementation(projects.editor)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.espresso)
 }

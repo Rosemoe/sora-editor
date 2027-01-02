@@ -28,6 +28,8 @@ import dev.textmate.regex.JoniOnigLib
 import dev.textmate.regex.OnigScanner
 import dev.textmate.regex.OnigString
 import io.github.rosemoe.oniguruma.OnigNative
+import io.github.rosemoe.sora.langs.configuration.model.RegExPattern
+import io.github.rosemoe.sora.langs.textmate.utils.OnigRegexProvider
 
 class TextMateOnigLib private constructor() : IOnigLib {
 
@@ -45,6 +47,10 @@ class TextMateOnigLib private constructor() : IOnigLib {
         private var useNative = NATIVE_AVAILABLE
 
         private val INSTANCE = TextMateOnigLib()
+
+        init {
+            RegExPattern.setFallbackProvider(OnigRegexProvider)
+        }
 
         private fun checkNativeAvailable(): Boolean {
             return try {
